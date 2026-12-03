@@ -1,0 +1,12 @@
+gspread
+google-auth
+google-api-python-client
+pypdf
+pytesseract
+pdf2image
+thefuzz
+python-dotenv
+python-pptx
+python-docx
+docx2pdf
+Pillow
