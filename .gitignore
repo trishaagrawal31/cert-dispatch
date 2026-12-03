@@ -8,3 +8,6 @@ __pycache__/
 /credentials/
 *service-account*.json
 *service_account*.json
+oauth-credentials*.json
+oauth_credentials*.json
+token*.json

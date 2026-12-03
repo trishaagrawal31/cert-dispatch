@@ -16,7 +16,7 @@ Review the staged certificate and recipient before approving. Do not share the c
 
 - Python 3.10+
 - A Google account and a free Google Cloud project
-- Gmail with 2-Step Verification and App Password access
+- A Gmail or Google Workspace account permitted to authorize this local app
 - Tesseract OCR and Poppler for scanned PDFs and image certificates
 - For local `.pptx`/`.docx` template output as PDF, install free **LibreOffice** and make `soffice` available on `PATH`. For DOCX, `docx2pdf` is also supported where Microsoft Word is already installed. No paid API is used.
 
@@ -36,12 +36,12 @@ Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. `
 ## 2. Create the free Google Cloud service account
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project.
-2. Under **APIs & Services → Library**, enable **Google Sheets API**, **Google Drive API**, and **Google Slides API**.
+2. Under **APIs & Services → Library**, enable **Google Sheets API**, **Google Drive API**, **Google Slides API**, and **Gmail API**.
 3. Go to **IAM & Admin → Service Accounts** and create a service account.
 4. Open it, select **Keys → Add key → Create new key → JSON**, and download the key.
 5. Store that JSON securely on your computer and set its path as `SERVICE_ACCOUNT_JSON` in `.env`.
 
-The script uses service-account authentication. No billing account or paid API is needed. When folders or templates are used, share them with the service account's email address and grant the access described below.
+The service account handles Sheets, Drive, and Slides. Gmail uses a separate user OAuth login with the `gmail.send` scope. No billing account or paid API is needed. When folders or templates are used, share them with the service account's email address and grant the access described below.
 
 ## 3. Create the control-center Sheet
 
@@ -95,13 +95,15 @@ Use the literal placeholders `{{Student Name}}` and `{{Course}}` in the template
 
 Generated PDFs are kept in `.certificate_staging` locally. If `DRIVE_ARCHIVE_FOLDER_ID` is set, the control-center Sheet is moved to that Drive folder and generated PDFs are uploaded there; `Notes` stores the Drive file reference used by `--send`. The service account needs editor access to the archive folder.
 
-## 5. Gmail App Password
+## 5. Gmail API OAuth
 
-1. Enable 2-Step Verification for the Gmail account.
-2. In Google Account **Security**, create an **App Password** (availability may depend on account type or organization policy).
-3. Put your Gmail address in `GMAIL_SENDER` and the 16-character App Password in `GMAIL_APP_PASSWORD`.
+1. In Google Cloud Console, make sure **Gmail API** is enabled for the project.
+2. Open **Google Auth Platform** and configure the OAuth consent screen. If the app is in **Testing** mode, add the Gmail account you will use as a test user.
+3. Under **Google Auth Platform → Clients**, create an OAuth client with application type **Desktop app**.
+4. Download the client JSON and save it locally. Set `OAUTH_CREDENTIALS_JSON` to that file's path in `.env`.
+5. Set `GMAIL_SENDER` to the same account you plan to authorize. The first approved `--send` run opens a browser for Google sign-in and consent to send mail. The script saves a refreshable OAuth token at `OAUTH_TOKEN_JSON`; later runs reuse it and refresh access when needed.
 
-Do not use your regular Gmail password. Store and share the App Password as a secret and revoke it when no longer needed.
+Do not upload or share the OAuth client JSON or token file. Both are excluded by `.gitignore`. A university Google Workspace administrator may restrict OAuth apps or Gmail scopes; if authorization is blocked, ask the administrator to allow this app rather than using SMTP or an App Password.
 
 ## 6. Stage, approve, send
 
@@ -126,5 +128,5 @@ The script lists the recipients and asks for the exact word `SEND`. It sends not
 - **Permission denied:** Share the Sheet/source/template/archive folder with the service-account email. The Gmail sender address is not the service account.
 - **OCR/Poppler error:** Install Tesseract and Poppler and confirm their executables are on `PATH`.
 - **Local Office conversion error:** Install LibreOffice and ensure `soffice` is available. `docx2pdf` needs Microsoft Word on supported systems.
-- **Gmail authentication error:** Verify 2-Step Verification, App Password, sender address, and outbound SMTP SSL access on port 465.
+- **Gmail authorization error:** Confirm Gmail API is enabled, the correct account is an OAuth test user if the app is in Testing, and Workspace policy permits the `gmail.send` scope. Delete the local token file only if you need to repeat the consent flow.
 - **No students staged/sent:** Confirm student `Status` is blank or `Pending` before staging. For sending, verify each row's status follows the current `HUMAN_IN_THE_LOOP` setting and that `Notes` contains staged certificate metadata.

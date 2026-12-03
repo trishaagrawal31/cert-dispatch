@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
 import shutil
-import smtplib
 import subprocess
 import sys
 import tempfile
@@ -23,7 +23,9 @@ import pytesseract
 from dotenv import load_dotenv, set_key
 from docx2pdf import convert as convert_docx_to_pdf
 from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials as OAuthCredentials
 from google.oauth2.service_account import Credentials
+from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 from pdf2image import convert_from_path
@@ -73,6 +75,7 @@ GOOGLE_SCOPES = (
     "https://www.googleapis.com/auth/drive",
     "https://www.googleapis.com/auth/presentations",
 )
+GMAIL_SCOPES = ("https://www.googleapis.com/auth/gmail.send",)
 
 
 @dataclass(frozen=True)
@@ -156,6 +159,39 @@ def authenticate() -> tuple[gspread.Client, Any, Any]:
         build("drive", "v3", credentials=credentials, cache_discovery=False),
         build("slides", "v1", credentials=credentials, cache_discovery=False),
     )
+
+
+def authenticate_gmail() -> Any:
+    oauth_credentials_path = Path(
+        _env_value("OAUTH_CREDENTIALS_JSON") or "oauth-credentials.json"
+    ).expanduser()
+    token_path = Path(_env_value("OAUTH_TOKEN_JSON") or "token.json").expanduser()
+    credentials = None
+
+    if token_path.is_file():
+        credentials = OAuthCredentials.from_authorized_user_file(
+            str(token_path),
+            scopes=GMAIL_SCOPES,
+        )
+
+    if credentials is None or not credentials.valid:
+        if credentials and credentials.expired and credentials.refresh_token:
+            credentials.refresh(Request())
+        else:
+            if not oauth_credentials_path.is_file():
+                raise FileNotFoundError(
+                    "OAUTH_CREDENTIALS_JSON must point to the downloaded Desktop OAuth client JSON."
+                )
+            flow = InstalledAppFlow.from_client_secrets_file(
+                str(oauth_credentials_path),
+                scopes=GMAIL_SCOPES,
+            )
+            credentials = flow.run_local_server(port=0)
+
+        token_path.parent.mkdir(parents=True, exist_ok=True)
+        token_path.write_text(credentials.to_json(), encoding="utf-8")
+
+    return build("gmail", "v1", credentials=credentials, cache_discovery=False)
 
 
 def _set_sheet_values(worksheet: gspread.Worksheet, values: list[list[str]]) -> None:
@@ -716,8 +752,8 @@ def _render_email_template(template: str, student: Student) -> str:
 
 
 def _send_email(
+    gmail_service: Any,
     sender: str,
-    password: str,
     student: Student,
     subject_template: str,
     body_template: str,
@@ -734,9 +770,11 @@ def _send_email(
         subtype="pdf",
         filename=f"{_clean_filename(student.name)}_Certificate.pdf",
     )
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
-        smtp.login(sender, password)
-        smtp.send_message(message)
+    raw_message = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+    gmail_service.users().messages().send(
+        userId="me",
+        body={"raw": raw_message},
+    ).execute()
 
 
 def send_staged(services: Services) -> None:
@@ -778,9 +816,9 @@ def send_staged(services: Services) -> None:
         return
 
     sender = _env_value("GMAIL_SENDER")
-    password = _env_value("GMAIL_APP_PASSWORD").replace(" ", "")
-    if not sender or not password:
-        raise ValueError("Set GMAIL_SENDER and GMAIL_APP_PASSWORD before running --send.")
+    if not sender:
+        raise ValueError("Set GMAIL_SENDER before running --send.")
+    gmail_service = authenticate_gmail()
 
     subject_template = settings["EMAIL_SUBJECT"]
     body_template = settings["EMAIL_BODY"]
@@ -812,7 +850,14 @@ def send_staged(services: Services) -> None:
         try:
             note_data = json.loads(values["notes"])
             attachment, _ = _certificate_bytes(services.drive, note_data)
-            _send_email(sender, password, student, subject_template, body_template, attachment)
+            _send_email(
+                gmail_service,
+                sender,
+                student,
+                subject_template,
+                body_template,
+                attachment,
+            )
         except Exception as error:
             note_data["last_error"] = f"{type(error).__name__}: {error}"
             if not note_data.get("kind") or not note_data.get("reference"):
