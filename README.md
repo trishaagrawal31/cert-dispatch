@@ -6,6 +6,8 @@ A free local Python tool that stages certificates, reads student records and set
 
 - `--stage` only matches or generates certificates; it never sends email.
 - `--draft` only creates or refreshes Gmail drafts for staged rows with `Status` exactly `Approved`; it never sends them.
+- `--send` temporarily sets the configured Gmail alias's display name while sending each certificate, then restores its previous name.
+- Other mail sent from the same account at that exact time may briefly use the temporary certificate sender name.
 - With `HUMAN_IN_THE_LOOP=TRUE` (the default), a student row must have `Status` exactly `Approved` before `--send` considers it.
 - With `HUMAN_IN_THE_LOOP=FALSE`, only staged rows marked `Ready to Send` or `Approved` can be sent.
 - Every send run prints the recipient list and requires typing `SEND` at a final CLI prompt. Any other input sends nothing.
@@ -108,12 +110,12 @@ Generated PDFs are kept in `.certificate_staging` locally. If `DRIVE_ARCHIVE_FOL
 ## 5. Gmail API OAuth
 
 1. In Google Cloud Console, make sure **Gmail API** is enabled for the project.
-2. Open **Google Auth Platform** and configure the OAuth consent screen. If the app is in **Testing** mode, add the Gmail account you will use as a test user.
+2. Open **Google Auth Platform** and configure the OAuth consent screen. If the app is in **Testing** mode, add the Gmail account you will use as a test user. Add both the Gmail API `gmail.compose` and `gmail.settings.basic` scopes under **Data Access**; drafting uses `gmail.compose`, while sending also needs `gmail.settings.basic` to temporarily change and restore the sender name.
 3. Under **Google Auth Platform → Clients**, create an OAuth client with application type **Desktop app**.
 4. Download the client JSON and save it locally. Set `OAUTH_CREDENTIALS_JSON` to that file's path in `.env`.
-5. Set `GMAIL_SENDER` to the same account you plan to authorize. Set `GMAIL_SENDER_NAME` in `.env` to the display name in the message's From header. If Gmail still displays the account's existing name, update it in Gmail under **Settings → Accounts and Import → Send mail as → Edit info**. The Settings tab's `EMAIL_SIGNATURE_NAME` and `EMAIL_SIGNATURE_TITLE` control the sign-off inside the message, not the From name. To copy recipients on every message, enter comma-separated addresses in `EMAIL_CC` in the Settings tab.
-6. To show a logo beneath the email body/sign-off, set `EMAIL_LOGO_PATH` in `.env` to a local PNG, JPEG, or GIF file. The email includes both a plain-text fallback and an HTML version with the image embedded inline; the logo is not sent as a separate attachment.
-7. The first `--draft` or `--send` run opens a browser for Google sign-in and consent to manage drafts and send mail. The script saves a refreshable OAuth token at `OAUTH_TOKEN_JSON`; later runs reuse it and refresh access when needed. If you already authorized the old send-only scope, the script detects the missing permission and asks you to authorize again.
+5. Set `GMAIL_SENDER` to the same account you plan to authorize. Set `GMAIL_SENDER_NAME` in `.env` to the certificate sender name (the example uses `AI and Robotics Center (AIRC)`). `--send` temporarily applies this name to the matching Gmail **Send mail as** alias and restores that alias's previous name after each send. The Settings tab's `EMAIL_SIGNATURE_NAME` and `EMAIL_SIGNATURE_TITLE` control the sign-off inside the message, not the From name. To copy recipients on every message, enter comma-separated addresses in `EMAIL_CC` in the Settings tab.
+6. To show a logo beneath the email body/sign-off, set `EMAIL_LOGO_PATH` in `.env` to a local PNG, JPEG, or GIF file. The HTML version embeds the image inline at 140 pixels wide (responsive on smaller screens); it is not sent as a separate attachment.
+7. The first `--draft` or `--send` run opens a browser for Google sign-in and consent. The script saves a refreshable OAuth token at `OAUTH_TOKEN_JSON`; later runs reuse it and refresh access when needed. `--send` requires the additional `gmail.settings.basic` scope to temporarily change the sender alias name. If your Workspace administrator blocks this scope or sender-name changes, sending stops with an error and does not silently keep the changed name.
 
 Do not upload or share the OAuth client JSON or token file. Both are excluded by `.gitignore`. A university Google Workspace administrator may restrict OAuth apps or Gmail scopes; if authorization is blocked, ask the administrator to allow this app rather than using SMTP or an App Password.
 
@@ -143,7 +145,7 @@ Send eligible staged certificates:
 python main.py --send
 ```
 
-The script lists the recipients and asks for the exact word `SEND`. It sends nothing unless this confirmation is entered and the status rule above is satisfied. If you created a Gmail draft for a row, `--send` sends that draft (including edits you made in Gmail); otherwise it composes and sends the message directly. Certificates are attached as PDFs with a clean `{Student Name}_Certificate.pdf` filename. A successful send records `Sent` and a UTC timestamp. Failed sends are recorded as `Error` with the staged-file reference preserved in `Notes`; after fixing the issue, explicitly set the status back to `Approved` (HITL on) or `Ready to Send` (HITL off) before retrying with `--send`.
+The script lists the recipients and asks for the exact word `SEND`. It sends nothing unless this confirmation is entered and the status rule above is satisfied. If you created a Gmail draft for a row, `--send` sends that draft (including edits you made in Gmail); otherwise it composes and sends the message directly. Certificates are attached as PDFs with a clean `{Student Name}_Certificate.pdf` filename. A successful send records `Sent` and a UTC timestamp. Failed sends are recorded as `Error` with the staged-file reference preserved in `Notes`; after fixing the issue, explicitly set the status back to `Approved` (HITL on) or `Ready to Send` (HITL off) before retrying with `--send`. If sending succeeds but Gmail fails to restore the previous sender name, the row remains `Sent`, `Notes` records `sender_name_restore_error`, and the CLI warns you to restore the name in Gmail settings.
 
 ## Troubleshooting
 

@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
-from email.utils import formataddr, getaddresses
+from email.utils import formataddr, getaddresses, make_msgid
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Generator, Iterator, Sequence
@@ -81,6 +81,8 @@ GOOGLE_SCOPES = (
     "https://www.googleapis.com/auth/presentations",
 )
 GMAIL_SCOPES = ("https://www.googleapis.com/auth/gmail.compose",)
+GMAIL_SETTINGS_SCOPE = "https://www.googleapis.com/auth/gmail.settings.basic"
+DEFAULT_GMAIL_SENDER_NAME = "AI and Robotics Center (AIRC)"
 
 
 @dataclass(frozen=True)
@@ -167,7 +169,7 @@ def authenticate() -> tuple[gspread.Client, Any, Any]:
     )
 
 
-def authenticate_gmail() -> Any:
+def authenticate_gmail(scopes: Sequence[str] = GMAIL_SCOPES) -> Any:
     oauth_credentials_path = Path(
         _env_value("OAUTH_CREDENTIALS_JSON") or "oauth-credentials.json"
     ).expanduser()
@@ -176,10 +178,10 @@ def authenticate_gmail() -> Any:
     if token_path.is_file():
         token_data = json.loads(token_path.read_text(encoding="utf-8"))
         saved_scopes = set(token_data.get("scopes", []))
-        if set(GMAIL_SCOPES).issubset(saved_scopes):
+        if set(scopes).issubset(saved_scopes):
             credentials = OAuthCredentials.from_authorized_user_file(
                 str(token_path),
-                scopes=GMAIL_SCOPES,
+                scopes=scopes,
             )
 
     if credentials is None or not credentials.valid:
@@ -192,7 +194,7 @@ def authenticate_gmail() -> Any:
                 )
             flow = InstalledAppFlow.from_client_secrets_file(
                 str(oauth_credentials_path),
-                scopes=GMAIL_SCOPES,
+                scopes=scopes,
             )
             credentials = flow.run_local_server(port=0)
 
@@ -200,6 +202,53 @@ def authenticate_gmail() -> Any:
         token_path.write_text(credentials.to_json(), encoding="utf-8")
 
     return build("gmail", "v1", credentials=credentials, cache_discovery=False)
+
+
+def _patch_gmail_sender_name(send_as: Any, sender_email: str, display_name: str) -> None:
+    updated = send_as.patch(
+        userId="me",
+        sendAsEmail=sender_email,
+        body={"displayName": display_name},
+        fields="sendAsEmail,displayName",
+    ).execute()
+    if (updated.get("displayName") or "") != display_name:
+        raise RuntimeError(
+            "Gmail did not apply the requested sender name. A Google Workspace "
+            "administrator may have disabled changing the primary sender name."
+        )
+
+
+@contextmanager
+def _temporary_gmail_sender_name(
+    gmail_service: Any,
+    sender_email: str,
+    display_name: str,
+) -> Generator[None, None, None]:
+    send_as = gmail_service.users().settings().sendAs()
+    aliases = send_as.list(userId="me").execute().get("sendAs", [])
+    alias = next(
+        (
+            item
+            for item in aliases
+            if str(item.get("sendAsEmail", "")).casefold() == sender_email.casefold()
+        ),
+        None,
+    )
+    if alias is None:
+        raise RuntimeError(
+            f"GMAIL_SENDER {sender_email!r} is not a configured Gmail Send mail as alias."
+        )
+
+    original_name = alias.get("displayName") or ""
+    if original_name == display_name:
+        yield
+        return
+
+    _patch_gmail_sender_name(send_as, sender_email, display_name)
+    try:
+        yield
+    finally:
+        _patch_gmail_sender_name(send_as, sender_email, original_name)
 
 
 def _set_sheet_values(worksheet: gspread.Worksheet, values: list[list[str]]) -> None:
@@ -839,12 +888,13 @@ def _build_email_message(
 ) -> EmailMessage:
     message = EmailMessage()
     message["Subject"] = _render_email_template(subject_template, student)
-    sender_name = _env_value("GMAIL_SENDER_NAME") or "Certificate Automation"
+    sender_name = _env_value("GMAIL_SENDER_NAME") or DEFAULT_GMAIL_SENDER_NAME
     message["From"] = formataddr((sender_name, sender))
     message["To"] = student.email
     if cc_recipients:
         message["Cc"] = ", ".join(cc_recipients)
 
+    logo_content_id = make_msgid() if logo else ""
     body = _render_email_template(body_template, student)
     signature_lines = [line for line in (signature_name, signature_title) if line]
     plain_body = body
@@ -867,8 +917,8 @@ def _build_email_message(
     if logo:
         html_body += (
             '<div style="margin-top:12px;">'
-            '<img src="cid:certificate-logo" alt="Logo" '
-            'style="max-width:220px;height:auto;"></div>'
+            f'<img src="cid:{logo_content_id[1:-1]}" alt="Logo" width="140" '
+            'style="width:140px;max-width:100%;height:auto;"></div>'
         )
     message.add_alternative(html_body, subtype="html")
     if logo:
@@ -879,7 +929,7 @@ def _build_email_message(
             logo[0],
             maintype="image",
             subtype=logo[1],
-            cid="<certificate-logo>",
+            cid=logo_content_id,
             disposition="inline",
         )
 
@@ -959,8 +1009,17 @@ def send_staged(services: Services) -> None:
     print("Certificates queued:")
     for row_number, values in candidates:
         print(f"  Row {row_number}: {values['student name']} <{values['email']}> [{values['status']}]")
+    sender = _env_value("GMAIL_SENDER")
+    if not sender:
+        raise ValueError("Set GMAIL_SENDER before running --send.")
+    sender_name = _env_value("GMAIL_SENDER_NAME") or DEFAULT_GMAIL_SENDER_NAME
+    print(
+        f"During each send, Gmail's Send mail as name for {sender} will temporarily change "
+        f"to {sender_name!r}, then be restored. Other mail sent at that same time may use "
+        "the temporary name."
+    )
     try:
-        confirmation = input('Final safety check: type SEND to email these certificates: ').strip()
+        confirmation = input('Type SEND to confirm and continue: ').strip()
     except EOFError:
         print("No confirmation received; nothing was sent.")
         return
@@ -968,12 +1027,9 @@ def send_staged(services: Services) -> None:
         print("Confirmation not provided; nothing was sent.")
         return
 
-    sender = _env_value("GMAIL_SENDER")
-    if not sender:
-        raise ValueError("Set GMAIL_SENDER before running --send.")
     cc_recipients = _parse_cc_recipients(settings.get("EMAIL_CC", ""))
     logo = _load_email_logo()
-    gmail_service = authenticate_gmail()
+    gmail_service = authenticate_gmail((*GMAIL_SCOPES, GMAIL_SETTINGS_SCOPE))
 
     subject_template = settings["EMAIL_SUBJECT"]
     body_template = settings["EMAIL_BODY"]
@@ -1002,14 +1058,17 @@ def send_staged(services: Services) -> None:
 
         student = Student(row_number, values)
         note_data: dict[str, str] = {}
+        email_sent = False
         try:
             note_data = json.loads(values["notes"])
             draft_id = note_data.get("gmail_draft_id")
             if draft_id:
-                gmail_service.users().drafts().send(
-                    userId="me",
-                    body={"id": draft_id},
-                ).execute()
+                with _temporary_gmail_sender_name(gmail_service, sender, sender_name):
+                    gmail_service.users().drafts().send(
+                        userId="me",
+                        body={"id": draft_id},
+                    ).execute()
+                    email_sent = True
             else:
                 attachment, _ = _certificate_bytes(services.drive, note_data)
                 message = _build_email_message(
@@ -1023,8 +1082,29 @@ def send_staged(services: Services) -> None:
                     cc_recipients=cc_recipients,
                     logo=logo,
                 )
-                _send_email(gmail_service, message)
+                with _temporary_gmail_sender_name(gmail_service, sender, sender_name):
+                    _send_email(gmail_service, message)
+                    email_sent = True
         except Exception as error:
+            if email_sent:
+                note_data["sender_name_restore_error"] = f"{type(error).__name__}: {error}"
+                _write_student_row(
+                    worksheet,
+                    row_number,
+                    all_rows,
+                    indexes,
+                    {
+                        "Status": "Sent",
+                        "Timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "Notes": json.dumps(note_data, ensure_ascii=False),
+                    },
+                )
+                print(
+                    f"Sent certificate to {student.email}, but failed to restore Gmail's "
+                    f"previous sender name: {type(error).__name__}: {error}. "
+                    "Check Gmail's Send mail as setting."
+                )
+                continue
             note_data["last_error"] = f"{type(error).__name__}: {error}"
             if not note_data.get("kind") or not note_data.get("reference"):
                 note_data["previous_notes"] = values["notes"]
