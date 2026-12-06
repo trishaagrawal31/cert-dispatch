@@ -81,7 +81,7 @@ GOOGLE_SCOPES = (
     "https://www.googleapis.com/auth/presentations",
 )
 GMAIL_SCOPES = ("https://www.googleapis.com/auth/gmail.compose",)
-GMAIL_SETTINGS_SCOPE = "https://www.googleapis.com/auth/gmail.settings.basic"
+GMAIL_SETTINGS_SCOPE = "https://www.googleapis.com/auth/gmail.settings.sharing"
 DEFAULT_GMAIL_SENDER_NAME = "AI and Robotics Center (AIRC)"
 
 
