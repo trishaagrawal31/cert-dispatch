@@ -955,18 +955,21 @@ def _build_email_message(
         message["Cc"] = ", ".join(cc_recipients)
 
     logo_content_id = make_msgid() if logo else ""
-    body = _render_email_template(body_template, student)
+    body = _render_email_template(body_template, student).rstrip()
     signature_lines = [line for line in (signature_name, signature_title) if line]
     plain_body = body
     if signature_lines:
-        plain_body += "\n\n" + "\n".join(signature_lines)
+        plain_body += "\n" + "\n".join(signature_lines)
     message.set_content(plain_body)
     html_body = html.escape(body).replace("\n", "<br>\n")
     if signature_lines:
-        html_body += '<br><br><div style="font-family:Arial,sans-serif;line-height:1.5;">'
+        html_body += (
+            '<div style="font-family:Arial,sans-serif;font-size:14px;'
+            'line-height:1.2;margin:0;padding:0;">'
+        )
         if signature_name:
             html_body += (
-                '<strong style="color:#e85b22;font-size:16px;">'
+                '<strong style="color:#e85b22;">'
                 f"{html.escape(signature_name)}</strong>"
             )
         if signature_title:

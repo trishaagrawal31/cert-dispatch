@@ -81,7 +81,7 @@ Add a row per student. To stage a student, leave `Status` blank or set it to `Pe
 | `EMAIL_CC` | Blank | Optional comma-separated CC addresses included on every email |
 
 Email subject and body support `{{Student Name}}` and `{{Course}}`.
-The signature name is bold and orange, the title is bold, and the optional inline logo appears below it. Keep the name and title out of `EMAIL_BODY` to avoid showing them twice.
+The signature name is bold and orange at 14 px, the title is bold, and the signature sits directly below the email closing without an extra blank line. The optional inline logo appears below it. Keep the name and title out of `EMAIL_BODY` to avoid showing them twice.
 
 ## 4. Configure certificate sources
 
