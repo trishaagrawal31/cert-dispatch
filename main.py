@@ -35,6 +35,8 @@ from pdf2image import convert_from_path
 from pypdf import PdfReader
 from thefuzz import fuzz
 
+from canva import CanvaClient
+
 try:
     from docx import Document
 except ImportError:  # python-docx is installed as docx2pdf's dependency on some platforms.
@@ -78,7 +80,6 @@ STAGING_FOLDER = Path(".certificate_staging")
 GOOGLE_SCOPES = (
     "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/drive",
-    "https://www.googleapis.com/auth/presentations",
 )
 GMAIL_SCOPES = ("https://www.googleapis.com/auth/gmail.compose",)
 DEFAULT_GMAIL_SENDER_NAME = "AI & Robotics Center (AIRC)"
@@ -117,7 +118,6 @@ class CertificateFile:
 class Services:
     spreadsheet: gspread.Spreadsheet
     drive: Any
-    slides: Any
 
 
 def parse_args() -> argparse.Namespace:
@@ -152,7 +152,7 @@ def _save_sheet_id(sheet_id: str) -> None:
     os.environ["GOOGLE_SHEET_ID"] = sheet_id
 
 
-def authenticate() -> tuple[gspread.Client, Any, Any]:
+def authenticate() -> tuple[gspread.Client, Any]:
     key_path = Path(_env_value("SERVICE_ACCOUNT_JSON")).expanduser()
     if not key_path.is_file():
         raise FileNotFoundError(
@@ -164,7 +164,6 @@ def authenticate() -> tuple[gspread.Client, Any, Any]:
     return (
         gspread.authorize(credentials),
         build("drive", "v3", credentials=credentials, cache_discovery=False),
-        build("slides", "v1", credentials=credentials, cache_discovery=False),
     )
 
 
@@ -315,12 +314,12 @@ def initialize_sheet(client: gspread.Client) -> gspread.Spreadsheet:
     return spreadsheet
 
 
-def get_services(client: gspread.Client, drive: Any, slides: Any) -> Services:
+def get_services(client: gspread.Client, drive: Any) -> Services:
     sheet_id = _env_value("GOOGLE_SHEET_ID")
     if not sheet_id:
         raise ValueError("GOOGLE_SHEET_ID is empty; initialize the control center first.")
     spreadsheet = client.open_by_key(sheet_id)
-    return Services(spreadsheet=spreadsheet, drive=drive, slides=slides)
+    return Services(spreadsheet=spreadsheet, drive=drive)
 
 
 def load_settings(spreadsheet: gspread.Spreadsheet) -> dict[str, str]:
@@ -604,36 +603,6 @@ def _convert_office_to_pdf(source: Path, target: Path) -> None:
     )
 
 
-def _export_google_slides(student: Student, slides: Any, drive: Any, output: Path) -> None:
-    template_id = _env_value("DRIVE_TEMPLATE_SLIDES_ID")
-    if not template_id:
-        raise ValueError("Set DRIVE_TEMPLATE_SLIDES_ID to use a Google Slides template.")
-    copy = drive.files().copy(
-        fileId=template_id,
-        body={"name": f"{student.name} - {student.course} Certificate"},
-        supportsAllDrives=True,
-    ).execute()
-    copy_id = copy["id"]
-    try:
-        requests = [
-            {
-                "replaceAllText": {
-                    "containsText": {"text": placeholder, "matchCase": True},
-                    "replaceText": value,
-                }
-            }
-            for placeholder, value in _replacements(student).items()
-        ]
-        slides.presentations().batchUpdate(
-            presentationId=copy_id,
-            body={"requests": requests},
-        ).execute()
-        pdf_bytes = drive.files().export(fileId=copy_id, mimeType="application/pdf").execute()
-        output.write_bytes(pdf_bytes)
-    finally:
-        drive.files().delete(fileId=copy_id).execute()
-
-
 def _archive_pdf(drive: Any, pdf_path: Path) -> str:
     folder_id = _env_value("DRIVE_ARCHIVE_FOLDER_ID")
     if not folder_id:
@@ -721,17 +690,25 @@ def stage_generated(
     template_value = (
         _env_value("LOCAL_TEMPLATE_PATH")
         if location == "LOCAL"
-        else _env_value("DRIVE_TEMPLATE_SLIDES_ID")
+        else _env_value("CANVA_DESIGN_ID")
     )
     if not template_value:
         raise ValueError(
-            "Set LOCAL_TEMPLATE_PATH for LOCAL generation or DRIVE_TEMPLATE_SLIDES_ID for DRIVE generation."
+            "Set LOCAL_TEMPLATE_PATH for LOCAL generation or CANVA_DESIGN_ID for DRIVE generation."
         )
     template_path = Path(template_value).expanduser() if location == "LOCAL" else None
     if template_path is not None and not template_path.is_file():
         raise FileNotFoundError(f"Template file does not exist: {template_path}")
     if template_path is not None and template_path.suffix.lower() not in {".pptx", ".docx"}:
         raise ValueError("LOCAL_TEMPLATE_PATH must be a .pptx or .docx file.")
+    canva_client = None
+    if template_path is None:
+        if not _env_value("DRIVE_ARCHIVE_FOLDER_ID"):
+            raise ValueError(
+                "Set DRIVE_ARCHIVE_FOLDER_ID so Canva-generated PDFs can be uploaded to Google Drive."
+            )
+        canva_client = CanvaClient.from_environment()
+        canva_client.validate_design_template(template_value)
 
     STAGING_FOLDER.mkdir(exist_ok=True)
     staged_status = "Pending Approval" if settings["HUMAN_IN_THE_LOOP"] == "TRUE" else "Ready to Send"
@@ -739,13 +716,18 @@ def stage_generated(
         output_name = f"{student.row_number}_{_clean_filename(student.name)}_Certificate.pdf"
         output = STAGING_FOLDER / output_name
         if template_path is None:
-            _export_google_slides(student, services.slides, services.drive, output)
-            drive_file_id = _archive_pdf(services.drive, output)
-            notes = _stage_metadata(
-                "drive" if drive_file_id else "local",
-                drive_file_id or str(output.resolve()),
-                output.name,
+            if canva_client is None:
+                raise RuntimeError("Canva client was not initialized for the design template.")
+            canva_client.export_design_to_pdf(
+                template_value,
+                student.name,
+                student.course,
+                output,
             )
+            drive_file_id = _archive_pdf(services.drive, output)
+            if not drive_file_id:
+                raise RuntimeError("Canva-generated PDF was not uploaded to Google Drive.")
+            notes = _stage_metadata("drive", drive_file_id, output.name)
         else:
             working_copy = STAGING_FOLDER / (
                 f"{student.row_number}_{_clean_filename(student.name)}{template_path.suffix.lower()}"
@@ -1197,16 +1179,16 @@ def create_staged_drafts(services: Services) -> None:
 def main() -> None:
     args = parse_args()
     _load_env()
-    client, drive, slides = authenticate()
+    client, drive = authenticate()
     sheet_id = _env_value("GOOGLE_SHEET_ID")
 
     if args.init or not sheet_id:
         spreadsheet = initialize_sheet(client)
         if args.init or not (args.stage or args.draft or args.send):
             return
-        services = Services(spreadsheet, drive, slides)
+        services = Services(spreadsheet, drive)
     else:
-        services = get_services(client, drive, slides)
+        services = get_services(client, drive)
 
     if args.stage:
         stage(services)

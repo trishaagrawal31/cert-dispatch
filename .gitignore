@@ -11,3 +11,4 @@ __pycache__/
 oauth-credentials*.json
 oauth_credentials*.json
 token*.json
+canva-token*.json

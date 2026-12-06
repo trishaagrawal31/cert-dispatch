@@ -1,6 +1,6 @@
 # Certificate Automation Control Center
 
-A free local Python tool that stages certificates, reads student records and settings from Google Sheets, and sends approved certificates through Gmail. It uses no AI or paid APIs.
+A local Python tool that stages certificates, reads student records and settings from Google Sheets, and sends approved certificates through Gmail. It can generate certificates from a Canva Pro design or a local Office template.
 
 ## Safety: approval is required before email
 
@@ -20,8 +20,9 @@ Review the staged certificate and recipient before approving. Do not share the c
 - Python 3.10+
 - A Google account and a free Google Cloud project
 - A Gmail or Google Workspace account permitted to authorize this local app
+- A Canva Pro account and Canva Developer app for Canva-based certificate generation
 - Tesseract OCR and Poppler for scanned PDFs and image certificates
-- For local `.pptx`/`.docx` template output as PDF, install free **LibreOffice** and make `soffice` available on `PATH`. For DOCX, `docx2pdf` is also supported where Microsoft Word is already installed. No paid API is used.
+- For local `.pptx`/`.docx` template output as PDF, install free **LibreOffice** and make `soffice` available on `PATH`. For DOCX, `docx2pdf` is also supported where Microsoft Word is already installed.
 
 ## 1. Install
 
@@ -34,17 +35,17 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. Create a blank Google Sheet in your own Drive, share it with the service account as an editor, and put its ID in `GOOGLE_SHEET_ID` before running `--init`. Fill in `GMAIL_SENDER` and customize `GMAIL_SENDER_NAME` for the email's visible sender. Keep `.env` and the service-account JSON private; never commit them.
+Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. Create a blank Google Sheet in your own Drive, share it with the service account as an editor, and put its ID in `GOOGLE_SHEET_ID` before running `--init`. Fill in `GMAIL_SENDER` and customize `GMAIL_SENDER_NAME` for the email's visible sender. Keep `.env`, API client secrets, and token files private; never commit them.
 
 ## 2. Create the free Google Cloud service account
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project.
-2. Under **APIs & Services → Library**, enable **Google Sheets API**, **Google Drive API**, **Google Slides API**, and **Gmail API**.
+2. Under **APIs & Services → Library**, enable **Google Sheets API**, **Google Drive API**, and **Gmail API**.
 3. Go to **IAM & Admin → Service Accounts** and create a service account.
 4. Open it, select **Keys → Add key → Create new key → JSON**, and download the key.
 5. Store that JSON securely on your computer and set its path as `SERVICE_ACCOUNT_JSON` in `.env`.
 
-The service account handles Sheets, Drive, and Slides. Gmail uses a separate user OAuth login with the `gmail.compose` scope so it can create drafts and send messages. No billing account or paid API is needed. When folders or templates are used, share them with the service account's email address and grant the access described below.
+The service account handles Sheets and Drive. Canva and Gmail use separate user OAuth logins. The Google APIs do not require a billing account. When Google Drive folders are used, share them with the service account's email address and grant the access described below.
 
 ## 3. Create and initialize the control-center Sheet
 
@@ -100,12 +101,22 @@ Digital PDF text is extracted with `pypdf`. If it contains fewer than 10 charact
 
 Set `WORKFLOW_MODE` to `GENERATE_TEMPLATE`.
 
-- **Drive:** Set `SOURCE_LOCATION` to `DRIVE`, set `DRIVE_TEMPLATE_SLIDES_ID` to the Google Slides template ID, and share the template with the service account with permission to copy/edit it.
+- **Canva:** Set `SOURCE_LOCATION` to `DRIVE` and configure the Canva API and design below. The app fills the Canva design, exports page 1 as a PDF, downloads it locally, then uploads it to the Google Drive archive folder.
 - **Local:** Set `SOURCE_LOCATION` to `LOCAL` and `LOCAL_TEMPLATE_PATH` to a `.pptx` or `.docx` template.
 
-Use the literal placeholders `{{Student Name}}` and `{{Course}}` in the template. The tool creates a per-student PDF. Google Slides is customized via the free Slides API and exported to PDF. Local Office files are edited with `python-pptx`/`python-docx` and converted using LibreOffice; DOCX can alternatively use `docx2pdf` if Microsoft Word is installed.
+#### Canva setup
 
-Generated PDFs are kept in `.certificate_staging` locally. If `DRIVE_ARCHIVE_FOLDER_ID` is set, generated PDFs are also uploaded to that Drive folder and `Notes` stores the Drive file reference used by `--send`. The service account needs editor access to the archive folder. The control-center Sheet stays in the Google Drive account that created it.
+1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add two text data fields named exactly `STUDENT_NAME` and `COURSE` to the corresponding text elements.
+2. Enable multi-factor authentication on your Canva account. In the [Canva Developer Portal](https://www.canva.com/developers/), create a Canva REST API app for Canva for your platform using user OAuth (not a service app). For an individual Canva Pro account, use a public app; private apps require an Enterprise team. Enable these scopes: `design:content:read`, `design:content:write`, and `design:meta:read`.
+3. Add this redirect URL to the app's OAuth settings: `http://127.0.0.1:8765/callback`.
+4. Put the app's client ID and client secret in `.env` as `CANVA_CLIENT_ID` and `CANVA_CLIENT_SECRET`. Set `CANVA_REDIRECT_URI` to the same redirect URL. Copy the design ID from the Canva design URL into `CANVA_DESIGN_ID`.
+5. Set `DRIVE_ARCHIVE_FOLDER_ID` to the destination folder's ID and share that folder with the Google service account as an editor. The Canva-generated PDF is uploaded there and its Drive ID is recorded in the student row.
+
+The first Canva-based `--stage` run opens a browser for Canva authorization and saves a refreshable token to `CANVA_TOKEN_JSON` (default `canva-token.json`). Canva Pro supports the design Autofill API used here. Canva creates a personalized design in your Canva account for each student; the app downloads its PDF to `.certificate_staging` and uploads that PDF to Google Drive. The generated Canva designs remain in Canva. Student names and course names are sent to Canva to generate the designs, so confirm this is permitted by your institution's privacy requirements. Keep the client secret and token file private.
+
+Local Office files use the literal placeholders `{{Student Name}}` and `{{Course}}`. They are edited with `python-pptx`/`python-docx` and converted using LibreOffice; DOCX can alternatively use `docx2pdf` if Microsoft Word is installed.
+
+Generated PDFs are kept in `.certificate_staging` locally. Canva generation requires `DRIVE_ARCHIVE_FOLDER_ID`; local Office generation uploads PDFs there when it is set. `Notes` stores the Drive file reference used by `--send`. The control-center Sheet stays in the Google Drive account that created it.
 
 ## 5. Gmail API OAuth
 
