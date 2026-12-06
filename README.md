@@ -153,4 +153,5 @@ The script lists the recipients and asks for the exact word `SEND`. It sends not
 - **OCR/Poppler error:** Install Tesseract and Poppler and confirm their executables are on `PATH`.
 - **Local Office conversion error:** Install LibreOffice and ensure `soffice` is available. `docx2pdf` needs Microsoft Word on supported systems.
 - **Gmail authorization error:** Confirm Gmail API is enabled, the correct account is an OAuth test user if the app is in Testing, and Workspace policy permits `gmail.compose`.
+- **Gmail draft not found (404):** The draft may have been deleted or already sent outside this tool. Check Gmail's Sent folder first to avoid a duplicate. If it was not sent, set the row's `Status` back to `Approved`, run `--draft` to recreate the missing draft, then run `--send`.
 - **No students staged/sent:** Confirm student `Status` is blank or `Pending` before staging. For sending, verify each row's status follows the current `HUMAN_IN_THE_LOOP` setting and that `Notes` contains staged certificate metadata.

@@ -953,7 +953,9 @@ def _update_gmail_draft(
             body={"message": {"raw": _encode_email_message(message)}},
         ).execute()
     except HttpError as error:
-        if error.resp.status == 400 and "Message not a draft" in str(error):
+        if error.resp.status == 404 or (
+            error.resp.status == 400 and "Message not a draft" in str(error)
+        ):
             return _create_gmail_draft(gmail_service, message), True
         raise
     return draft["id"], False
