@@ -175,14 +175,21 @@ def authenticate_gmail(scopes: Sequence[str] = GMAIL_SCOPES) -> Any:
     ).expanduser()
     token_path = Path(_env_value("OAUTH_TOKEN_JSON") or "token.json").expanduser()
     credentials = None
+    granted_scopes: set[str] = set()
     if token_path.is_file():
         token_data = json.loads(token_path.read_text(encoding="utf-8"))
-        saved_scopes = set(token_data.get("scopes", []))
+        if "granted_scopes" in token_data:
+            saved_scopes = _scope_set(token_data["granted_scopes"])
+        else:
+            saved_scopes = _scope_set(token_data.get("scopes", []))
+            if GMAIL_SETTINGS_SCOPE in scopes:
+                saved_scopes.discard(GMAIL_SETTINGS_SCOPE)
         if set(scopes).issubset(saved_scopes):
             credentials = OAuthCredentials.from_authorized_user_file(
                 str(token_path),
                 scopes=scopes,
             )
+            granted_scopes = saved_scopes
 
     if credentials is None or not credentials.valid:
         if credentials and credentials.expired and credentials.refresh_token:
@@ -197,11 +204,28 @@ def authenticate_gmail(scopes: Sequence[str] = GMAIL_SCOPES) -> Any:
                 scopes=scopes,
             )
             credentials = flow.run_local_server(port=0)
+            granted_scopes = _scope_set(credentials.granted_scopes) or set(scopes)
+            missing_scopes = set(scopes) - granted_scopes
+            if missing_scopes:
+                missing = ", ".join(sorted(missing_scopes))
+                raise RuntimeError(
+                    f"Google did not grant the required Gmail scope(s): {missing}. "
+                    "Add them under Google Auth Platform > Data Access and authorize again. "
+                    "A Workspace administrator may also block these scopes."
+                )
 
         token_path.parent.mkdir(parents=True, exist_ok=True)
-        token_path.write_text(credentials.to_json(), encoding="utf-8")
+        token_data = json.loads(credentials.to_json())
+        token_data["granted_scopes"] = sorted(granted_scopes or set(scopes))
+        token_path.write_text(json.dumps(token_data, indent=2), encoding="utf-8")
 
     return build("gmail", "v1", credentials=credentials, cache_discovery=False)
+
+
+def _scope_set(scopes: Any) -> set[str]:
+    if isinstance(scopes, str):
+        return set(scopes.split())
+    return set(scopes or ())
 
 
 def _patch_gmail_sender_name(send_as: Any, sender_email: str, display_name: str) -> None:
