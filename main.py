@@ -169,14 +169,18 @@ def authenticate() -> tuple[gspread.Client, Any, Any]:
     )
 
 
-def authenticate_gmail(scopes: Sequence[str] = GMAIL_SCOPES) -> Any:
+def authenticate_gmail(
+    scopes: Sequence[str] = GMAIL_SCOPES,
+    *,
+    force_reauth: bool = False,
+) -> Any:
     oauth_credentials_path = Path(
         _env_value("OAUTH_CREDENTIALS_JSON") or "oauth-credentials.json"
     ).expanduser()
     token_path = Path(_env_value("OAUTH_TOKEN_JSON") or "token.json").expanduser()
     credentials = None
     granted_scopes: set[str] = set()
-    if token_path.is_file():
+    if not force_reauth and token_path.is_file():
         token_data = json.loads(token_path.read_text(encoding="utf-8"))
         if "granted_scopes" in token_data:
             saved_scopes = _scope_set(token_data["granted_scopes"])
@@ -220,6 +224,38 @@ def authenticate_gmail(scopes: Sequence[str] = GMAIL_SCOPES) -> Any:
         token_path.write_text(json.dumps(token_data, indent=2), encoding="utf-8")
 
     return build("gmail", "v1", credentials=credentials, cache_discovery=False)
+
+
+def _authenticate_gmail_for_send() -> Any:
+    scopes = (*GMAIL_SCOPES, GMAIL_SETTINGS_SCOPE)
+    gmail_service = authenticate_gmail(scopes)
+    send_as = gmail_service.users().settings().sendAs()
+    try:
+        send_as.list(userId="me").execute()
+    except HttpError as error:
+        if error.resp.status != 403 or "insufficientPermissions" not in str(error):
+            raise
+
+        print(
+            "The saved Gmail authorization was rejected for sender settings. "
+            "Requesting fresh consent for gmail.settings.sharing."
+        )
+        gmail_service = authenticate_gmail(scopes, force_reauth=True)
+        try:
+            gmail_service.users().settings().sendAs().list(userId="me").execute()
+        except HttpError as retry_error:
+            if (
+                retry_error.resp.status == 403
+                and "insufficientPermissions" in str(retry_error)
+            ):
+                raise RuntimeError(
+                    "Google still denies gmail.settings.sharing after fresh consent. "
+                    "Confirm the scope is saved under Google Auth Platform > Data Access "
+                    "and accepted in the browser. If this is a Workspace account, ask its "
+                    "administrator to allow the scope. No certificates were sent."
+                ) from retry_error
+            raise
+    return gmail_service
 
 
 def _scope_set(scopes: Any) -> set[str]:
@@ -1053,7 +1089,7 @@ def send_staged(services: Services) -> None:
 
     cc_recipients = _parse_cc_recipients(settings.get("EMAIL_CC", ""))
     logo = _load_email_logo()
-    gmail_service = authenticate_gmail((*GMAIL_SCOPES, GMAIL_SETTINGS_SCOPE))
+    gmail_service = _authenticate_gmail_for_send()
 
     subject_template = settings["EMAIL_SUBJECT"]
     body_template = settings["EMAIL_BODY"]
