@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import html
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -13,7 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, getaddresses
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Generator, Iterator, Sequence
@@ -27,6 +29,7 @@ from google.oauth2.credentials import Credentials as OAuthCredentials
 from google.oauth2.service_account import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 from pdf2image import convert_from_path
 from pypdf import PdfReader
@@ -65,6 +68,9 @@ DEFAULT_SETTINGS = (
         "Congratulations on completing {{Course}}! Please find your certificate attached.\n\n"
         "Best regards,",
     ),
+    ("EMAIL_SIGNATURE_NAME", "Trisha Agrawal"),
+    ("EMAIL_SIGNATURE_TITLE", "Vice President, AI and Robotics Center"),
+    ("EMAIL_CC", ""),
 )
 SUPPORTED_CERTIFICATES = {".pdf", ".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}
 MATCH_THRESHOLD = 90
@@ -74,7 +80,7 @@ GOOGLE_SCOPES = (
     "https://www.googleapis.com/auth/drive",
     "https://www.googleapis.com/auth/presentations",
 )
-GMAIL_SCOPES = ("https://www.googleapis.com/auth/gmail.send",)
+GMAIL_SCOPES = ("https://www.googleapis.com/auth/gmail.compose",)
 
 
 @dataclass(frozen=True)
@@ -120,6 +126,7 @@ def parse_args() -> argparse.Namespace:
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--init", action="store_true", help="Initialize the existing control-center Sheet.")
     actions.add_argument("--stage", action="store_true", help="Match or generate certificates; never sends email.")
+    actions.add_argument("--draft", action="store_true", help="Create Gmail drafts for staged certificates without sending.")
     actions.add_argument("--send", action="store_true", help="Send eligible staged certificates after confirmation.")
     return parser.parse_args()
 
@@ -166,12 +173,14 @@ def authenticate_gmail() -> Any:
     ).expanduser()
     token_path = Path(_env_value("OAUTH_TOKEN_JSON") or "token.json").expanduser()
     credentials = None
-
     if token_path.is_file():
-        credentials = OAuthCredentials.from_authorized_user_file(
-            str(token_path),
-            scopes=GMAIL_SCOPES,
-        )
+        token_data = json.loads(token_path.read_text(encoding="utf-8"))
+        saved_scopes = set(token_data.get("scopes", []))
+        if set(GMAIL_SCOPES).issubset(saved_scopes):
+            credentials = OAuthCredentials.from_authorized_user_file(
+                str(token_path),
+                scopes=GMAIL_SCOPES,
+            )
 
     if credentials is None or not credentials.valid:
         if credentials and credentials.expired and credentials.refresh_token:
@@ -788,30 +797,137 @@ def _render_email_template(template: str, student: Student) -> str:
     return template.replace("{{Student Name}}", student.name).replace("{{Course}}", student.course)
 
 
-def _send_email(
-    gmail_service: Any,
+def _parse_cc_recipients(value: str) -> list[str]:
+    recipients = []
+    for _, address in getaddresses([value]):
+        address = address.strip()
+        if not address:
+            continue
+        if "@" not in address or any(character.isspace() for character in address):
+            raise ValueError(f"Invalid address in Settings.EMAIL_CC: {address!r}")
+        if address.casefold() not in {recipient.casefold() for recipient in recipients}:
+            recipients.append(address)
+    return recipients
+
+
+def _load_email_logo() -> tuple[bytes, str] | None:
+    logo_path_value = _env_value("EMAIL_LOGO_PATH")
+    if not logo_path_value:
+        return None
+
+    logo_path = Path(logo_path_value).expanduser()
+    if not logo_path.is_file():
+        raise FileNotFoundError(f"Email logo file does not exist: {logo_path}")
+    mime_type, _ = mimetypes.guess_type(logo_path.name)
+    supported_types = {"image/png", "image/jpeg", "image/gif"}
+    if mime_type not in supported_types:
+        raise ValueError("EMAIL_LOGO_PATH must point to a PNG, JPEG, or GIF image.")
+    return logo_path.read_bytes(), mime_type.split("/", maxsplit=1)[1]
+
+
+def _build_email_message(
     sender: str,
     student: Student,
     subject_template: str,
     body_template: str,
     attachment: bytes,
-) -> None:
+    *,
+    signature_name: str = "",
+    signature_title: str = "",
+    cc_recipients: Sequence[str] = (),
+    logo: tuple[bytes, str] | None = None,
+) -> EmailMessage:
     message = EmailMessage()
     message["Subject"] = _render_email_template(subject_template, student)
-    message["From"] = formataddr(("Certificate Automation", sender))
+    sender_name = _env_value("GMAIL_SENDER_NAME") or "Certificate Automation"
+    message["From"] = formataddr((sender_name, sender))
     message["To"] = student.email
-    message.set_content(_render_email_template(body_template, student))
+    if cc_recipients:
+        message["Cc"] = ", ".join(cc_recipients)
+
+    body = _render_email_template(body_template, student)
+    signature_lines = [line for line in (signature_name, signature_title) if line]
+    plain_body = body
+    if signature_lines:
+        plain_body += "\n\n" + "\n".join(signature_lines)
+    message.set_content(plain_body)
+    html_body = html.escape(body).replace("\n", "<br>\n")
+    if signature_lines:
+        html_body += '<br><br><div style="font-family:Arial,sans-serif;line-height:1.5;">'
+        if signature_name:
+            html_body += (
+                '<strong style="color:#e85b22;font-size:16px;">'
+                f"{html.escape(signature_name)}</strong>"
+            )
+        if signature_title:
+            if signature_name:
+                html_body += "<br>"
+            html_body += f"<strong>{html.escape(signature_title)}</strong>"
+        html_body += "</div>"
+    if logo:
+        html_body += (
+            '<div style="margin-top:12px;">'
+            '<img src="cid:certificate-logo" alt="Logo" '
+            'style="max-width:220px;height:auto;"></div>'
+        )
+    message.add_alternative(html_body, subtype="html")
+    if logo:
+        html_part = message.get_body(preferencelist=("html",))
+        if html_part is None:
+            raise RuntimeError("Could not construct the HTML email body for the inline logo.")
+        html_part.add_related(
+            logo[0],
+            maintype="image",
+            subtype=logo[1],
+            cid="<certificate-logo>",
+            disposition="inline",
+        )
+
     message.add_attachment(
         attachment,
         maintype="application",
         subtype="pdf",
         filename=f"{_clean_filename(student.name)}_Certificate.pdf",
     )
+    return message
+
+
+def _encode_email_message(message: EmailMessage) -> str:
     raw_message = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+    return raw_message
+
+
+def _send_email(gmail_service: Any, message: EmailMessage) -> None:
     gmail_service.users().messages().send(
         userId="me",
-        body={"raw": raw_message},
+        body={"raw": _encode_email_message(message)},
     ).execute()
+
+
+def _create_gmail_draft(gmail_service: Any, message: EmailMessage) -> str:
+    draft = gmail_service.users().drafts().create(
+        userId="me",
+        body={"message": {"raw": _encode_email_message(message)}},
+    ).execute()
+    return draft["id"]
+
+
+def _update_gmail_draft(
+    gmail_service: Any,
+    draft_id: str,
+    message: EmailMessage,
+) -> tuple[str, bool]:
+    try:
+        draft = gmail_service.users().drafts().update(
+            userId="me",
+            id=draft_id,
+            body={"message": {"raw": _encode_email_message(message)}},
+        ).execute()
+    except HttpError as error:
+        if error.resp.status == 400 and "Message not a draft" in str(error):
+            return _create_gmail_draft(gmail_service, message), True
+        raise
+    return draft["id"], False
 
 
 def send_staged(services: Services) -> None:
@@ -855,6 +971,8 @@ def send_staged(services: Services) -> None:
     sender = _env_value("GMAIL_SENDER")
     if not sender:
         raise ValueError("Set GMAIL_SENDER before running --send.")
+    cc_recipients = _parse_cc_recipients(settings.get("EMAIL_CC", ""))
+    logo = _load_email_logo()
     gmail_service = authenticate_gmail()
 
     subject_template = settings["EMAIL_SUBJECT"]
@@ -886,15 +1004,26 @@ def send_staged(services: Services) -> None:
         note_data: dict[str, str] = {}
         try:
             note_data = json.loads(values["notes"])
-            attachment, _ = _certificate_bytes(services.drive, note_data)
-            _send_email(
-                gmail_service,
-                sender,
-                student,
-                subject_template,
-                body_template,
-                attachment,
-            )
+            draft_id = note_data.get("gmail_draft_id")
+            if draft_id:
+                gmail_service.users().drafts().send(
+                    userId="me",
+                    body={"id": draft_id},
+                ).execute()
+            else:
+                attachment, _ = _certificate_bytes(services.drive, note_data)
+                message = _build_email_message(
+                    sender,
+                    student,
+                    subject_template,
+                    body_template,
+                    attachment,
+                    signature_name=settings["EMAIL_SIGNATURE_NAME"],
+                    signature_title=settings["EMAIL_SIGNATURE_TITLE"],
+                    cc_recipients=cc_recipients,
+                    logo=logo,
+                )
+                _send_email(gmail_service, message)
         except Exception as error:
             note_data["last_error"] = f"{type(error).__name__}: {error}"
             if not note_data.get("kind") or not note_data.get("reference"):
@@ -926,6 +1055,112 @@ def send_staged(services: Services) -> None:
         print(f"Sent certificate to {student.email}.")
 
 
+def create_staged_drafts(services: Services) -> None:
+    settings = load_settings(services.spreadsheet)
+    worksheet, _, _, indexes = load_students(services.spreadsheet)
+    rows = worksheet.get_all_values()
+    candidates: list[tuple[int, dict[str, str]]] = []
+    for row_number, row in enumerate(rows[1:], start=2):
+        values = {
+            header.casefold(): row[indexes[header.casefold()]].strip()
+            if indexes[header.casefold()] < len(row)
+            else ""
+            for header in STUDENTS_HEADERS
+        }
+        if (
+            values["status"] == "Approved"
+            and values["email"]
+            and values["student name"]
+            and values["notes"]
+        ):
+            candidates.append((row_number, values))
+
+    if not candidates:
+        print('No approved staged rows found. Set a row Status to exactly "Approved" to create a draft.')
+        return
+
+    print("Approved certificates to draft:")
+    for row_number, values in candidates:
+        print(f"  Row {row_number}: {values['student name']} <{values['email']}> [{values['status']}]")
+    try:
+        confirmation = input('Type DRAFT to create Gmail drafts (no emails will be sent): ').strip()
+    except EOFError:
+        print("No confirmation received; no drafts were created.")
+        return
+    if confirmation != "DRAFT":
+        print("Confirmation not provided; no drafts were created.")
+        return
+
+    sender = _env_value("GMAIL_SENDER")
+    if not sender:
+        raise ValueError("Set GMAIL_SENDER before running --draft.")
+    cc_recipients = _parse_cc_recipients(settings.get("EMAIL_CC", ""))
+    logo = _load_email_logo()
+    gmail_service = authenticate_gmail()
+
+    for row_number, values in candidates:
+        current_rows = worksheet.get_all_values()
+        if row_number > len(current_rows):
+            print(f"Skipping deleted student row {row_number}.")
+            continue
+        current_row = current_rows[row_number - 1]
+        current_values = {
+            header.casefold(): current_row[indexes[header.casefold()]].strip()
+            if indexes[header.casefold()] < len(current_row)
+            else ""
+            for header in STUDENTS_HEADERS
+        }
+        if (
+            current_values["status"] != "Approved"
+            or current_values["student name"] != values["student name"]
+            or current_values["email"] != values["email"]
+            or current_values["notes"] != values["notes"]
+        ):
+            print(f"Skipping row {row_number}: staged details changed after confirmation.")
+            continue
+
+        try:
+            note_data = json.loads(values["notes"])
+            attachment, _ = _certificate_bytes(services.drive, note_data)
+            student = Student(row_number, values)
+            message = _build_email_message(
+                sender,
+                student,
+                settings["EMAIL_SUBJECT"],
+                settings["EMAIL_BODY"],
+                attachment,
+                signature_name=settings["EMAIL_SIGNATURE_NAME"],
+                signature_title=settings["EMAIL_SIGNATURE_TITLE"],
+                cc_recipients=cc_recipients,
+                logo=logo,
+            )
+            draft_id = note_data.get("gmail_draft_id")
+            if draft_id:
+                note_data["gmail_draft_id"], recreated = _update_gmail_draft(
+                    gmail_service,
+                    draft_id,
+                    message,
+                )
+                action = "Recreated" if recreated else "Updated"
+            else:
+                note_data["gmail_draft_id"] = _create_gmail_draft(gmail_service, message)
+                action = "Created"
+            _write_student_row(
+                worksheet,
+                row_number,
+                current_rows,
+                indexes,
+                {
+                    "Notes": json.dumps(note_data, ensure_ascii=False),
+                    "Timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                },
+            )
+        except Exception as error:
+            print(f"Draft creation failed for {values['email']}: {type(error).__name__}: {error}")
+            continue
+        print(f"{action} Gmail draft for {values['student name']}; no email was sent.")
+
+
 def main() -> None:
     args = parse_args()
     _load_env()
@@ -934,7 +1169,7 @@ def main() -> None:
 
     if args.init or not sheet_id:
         spreadsheet = initialize_sheet(client)
-        if args.init or not (args.stage or args.send):
+        if args.init or not (args.stage or args.draft or args.send):
             return
         services = Services(spreadsheet, drive, slides)
     else:
@@ -942,10 +1177,12 @@ def main() -> None:
 
     if args.stage:
         stage(services)
+    elif args.draft:
+        create_staged_drafts(services)
     elif args.send:
         send_staged(services)
     elif not args.init:
-        raise SystemExit("Choose one action: --init, --stage, or --send.")
+        raise SystemExit("Choose one action: --init, --stage, --draft, or --send.")
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ A free local Python tool that stages certificates, reads student records and set
 ## Safety: approval is required before email
 
 - `--stage` only matches or generates certificates; it never sends email.
+- `--draft` only creates or refreshes Gmail drafts for staged rows with `Status` exactly `Approved`; it never sends them.
 - With `HUMAN_IN_THE_LOOP=TRUE` (the default), a student row must have `Status` exactly `Approved` before `--send` considers it.
 - With `HUMAN_IN_THE_LOOP=FALSE`, only staged rows marked `Ready to Send` or `Approved` can be sent.
 - Every send run prints the recipient list and requires typing `SEND` at a final CLI prompt. Any other input sends nothing.
@@ -31,7 +32,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. Create a blank Google Sheet in your own Drive, share it with the service account as an editor, and put its ID in `GOOGLE_SHEET_ID` before running `--init`. Fill in `GMAIL_SENDER` for certificate email. Keep `.env` and the service-account JSON private; never commit them.
+Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. Create a blank Google Sheet in your own Drive, share it with the service account as an editor, and put its ID in `GOOGLE_SHEET_ID` before running `--init`. Fill in `GMAIL_SENDER` and customize `GMAIL_SENDER_NAME` for the email's visible sender. Keep `.env` and the service-account JSON private; never commit them.
 
 ## 2. Create the free Google Cloud service account
 
@@ -41,7 +42,7 @@ Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. C
 4. Open it, select **Keys → Add key → Create new key → JSON**, and download the key.
 5. Store that JSON securely on your computer and set its path as `SERVICE_ACCOUNT_JSON` in `.env`.
 
-The service account handles Sheets, Drive, and Slides. Gmail uses a separate user OAuth login with the `gmail.send` scope. No billing account or paid API is needed. When folders or templates are used, share them with the service account's email address and grant the access described below.
+The service account handles Sheets, Drive, and Slides. Gmail uses a separate user OAuth login with the `gmail.compose` scope so it can create drafts and send messages. No billing account or paid API is needed. When folders or templates are used, share them with the service account's email address and grant the access described below.
 
 ## 3. Create and initialize the control-center Sheet
 
@@ -72,9 +73,13 @@ Add a row per student. To stage a student, leave `Status` blank or set it to `Pe
 | `SOURCE_LOCATION` | `DRIVE` | `DRIVE`, `LOCAL` |
 | `HUMAN_IN_THE_LOOP` | `TRUE` | `TRUE`, `FALSE` |
 | `EMAIL_SUBJECT` | `Congratulations {{Student Name}}! Your Certificate is Ready` | Editable text |
-| `EMAIL_BODY` | Greeting and course completion message | Editable text |
+| `EMAIL_BODY` | Greeting, course completion message, and closing (for example, `Best regards,`) | Editable text |
+| `EMAIL_SIGNATURE_NAME` | `Trisha Agrawal` | Name shown in the styled signature |
+| `EMAIL_SIGNATURE_TITLE` | `Vice President, AI and Robotics Center` | Role shown below the name |
+| `EMAIL_CC` | Blank | Optional comma-separated CC addresses included on every email |
 
 Email subject and body support `{{Student Name}}` and `{{Course}}`.
+The signature name is bold and orange, the title is bold, and the optional inline logo appears below it. Keep the name and title out of `EMAIL_BODY` to avoid showing them twice.
 
 ## 4. Configure certificate sources
 
@@ -106,7 +111,9 @@ Generated PDFs are kept in `.certificate_staging` locally. If `DRIVE_ARCHIVE_FOL
 2. Open **Google Auth Platform** and configure the OAuth consent screen. If the app is in **Testing** mode, add the Gmail account you will use as a test user.
 3. Under **Google Auth Platform → Clients**, create an OAuth client with application type **Desktop app**.
 4. Download the client JSON and save it locally. Set `OAUTH_CREDENTIALS_JSON` to that file's path in `.env`.
-5. Set `GMAIL_SENDER` to the same account you plan to authorize. The first approved `--send` run opens a browser for Google sign-in and consent to send mail. The script saves a refreshable OAuth token at `OAUTH_TOKEN_JSON`; later runs reuse it and refresh access when needed.
+5. Set `GMAIL_SENDER` to the same account you plan to authorize. Set `GMAIL_SENDER_NAME` in `.env` to the display name in the message's From header. If Gmail still displays the account's existing name, update it in Gmail under **Settings → Accounts and Import → Send mail as → Edit info**. The Settings tab's `EMAIL_SIGNATURE_NAME` and `EMAIL_SIGNATURE_TITLE` control the sign-off inside the message, not the From name. To copy recipients on every message, enter comma-separated addresses in `EMAIL_CC` in the Settings tab.
+6. To show a logo beneath the email body/sign-off, set `EMAIL_LOGO_PATH` in `.env` to a local PNG, JPEG, or GIF file. The email includes both a plain-text fallback and an HTML version with the image embedded inline; the logo is not sent as a separate attachment.
+7. The first `--draft` or `--send` run opens a browser for Google sign-in and consent to manage drafts and send mail. The script saves a refreshable OAuth token at `OAUTH_TOKEN_JSON`; later runs reuse it and refresh access when needed. If you already authorized the old send-only scope, the script detects the missing permission and asks you to authorize again.
 
 Do not upload or share the OAuth client JSON or token file. Both are excluded by `.gitignore`. A university Google Workspace administrator may restrict OAuth apps or Gmail scopes; if authorization is blocked, ask the administrator to allow this app rather than using SMTP or an App Password.
 
@@ -120,18 +127,28 @@ python main.py --stage
 
 Staging never sends email. It changes matched/generated rows to `Pending Approval` when the human-in-the-loop setting is `TRUE`; change a row's status to exactly `Approved` after reviewing it. If the setting is `FALSE`, stage writes `Ready to Send`.
 
+To preview the fully composed message in Gmail without sending:
+
+```powershell
+python main.py --draft
+```
+
+Type `DRAFT` when prompted. Only staged rows with `Status` exactly `Approved` are included. Drafting does not change the approval status or send an email. The draft ID is stored in the row's `Notes`. Running `--draft` again updates that same Gmail draft using the latest `EMAIL_BODY`, subject, signature, CC, and logo from the Sheet and `.env`; it does not create duplicates. Updating replaces any manual edits made directly in that Gmail draft, so make final edits in Gmail after the last `--draft` run.
+
+Drafts created by an earlier version for rows that are not approved are left untouched in Gmail, but will not be updated or sent by `--draft`. Delete any such older drafts manually if you no longer need them.
+
 Send eligible staged certificates:
 
 ```powershell
 python main.py --send
 ```
 
-The script lists the recipients and asks for the exact word `SEND`. It sends nothing unless this confirmation is entered and the status rule above is satisfied. Certificates are attached as PDFs with a clean `{Student Name}_Certificate.pdf` filename. A successful send records `Sent` and a UTC timestamp. Failed sends are recorded as `Error` with the staged-file reference preserved in `Notes`; after fixing the issue, explicitly set the status back to `Approved` (HITL on) or `Ready to Send` (HITL off) before retrying with `--send`.
+The script lists the recipients and asks for the exact word `SEND`. It sends nothing unless this confirmation is entered and the status rule above is satisfied. If you created a Gmail draft for a row, `--send` sends that draft (including edits you made in Gmail); otherwise it composes and sends the message directly. Certificates are attached as PDFs with a clean `{Student Name}_Certificate.pdf` filename. A successful send records `Sent` and a UTC timestamp. Failed sends are recorded as `Error` with the staged-file reference preserved in `Notes`; after fixing the issue, explicitly set the status back to `Approved` (HITL on) or `Ready to Send` (HITL off) before retrying with `--send`.
 
 ## Troubleshooting
 
 - **Permission denied:** Share the Sheet/source/template/archive folder with the service-account email. The Gmail sender address is not the service account.
 - **OCR/Poppler error:** Install Tesseract and Poppler and confirm their executables are on `PATH`.
 - **Local Office conversion error:** Install LibreOffice and ensure `soffice` is available. `docx2pdf` needs Microsoft Word on supported systems.
-- **Gmail authorization error:** Confirm Gmail API is enabled, the correct account is an OAuth test user if the app is in Testing, and Workspace policy permits the `gmail.send` scope. Delete the local token file only if you need to repeat the consent flow.
+- **Gmail authorization error:** Confirm Gmail API is enabled, the correct account is an OAuth test user if the app is in Testing, and Workspace policy permits the `gmail.compose` scope. The script will re-request authorization if the saved token lacks the scope.
 - **No students staged/sent:** Confirm student `Status` is blank or `Pending` before staging. For sending, verify each row's status follows the current `HUMAN_IN_THE_LOOP` setting and that `Notes` contains staged certificate metadata.
