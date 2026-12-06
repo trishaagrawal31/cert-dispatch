@@ -31,7 +31,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. `GOOGLE_SHEET_ID` should be left blank for the first run. Fill in `GMAIL_SENDER`; the same address is used to share the new Sheet. Keep `.env` and the service-account JSON private; never commit them.
+Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. Create a blank Google Sheet in your own Drive, share it with the service account as an editor, and put its ID in `GOOGLE_SHEET_ID` before running `--init`. Fill in `GMAIL_SENDER` for certificate email. Keep `.env` and the service-account JSON private; never commit them.
 
 ## 2. Create the free Google Cloud service account
 
@@ -43,15 +43,20 @@ Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. `
 
 The service account handles Sheets, Drive, and Slides. Gmail uses a separate user OAuth login with the `gmail.send` scope. No billing account or paid API is needed. When folders or templates are used, share them with the service account's email address and grant the access described below.
 
-## 3. Create the control-center Sheet
+## 3. Create and initialize the control-center Sheet
 
-Set `GMAIL_SENDER`, then run:
+Google service accounts do not have personal Drive storage quota, so create the blank spreadsheet while signed into your own Google account:
 
-```powershell
-python main.py --init
-```
+1. Create a blank Google Sheet in Google Drive.
+2. Share it with the service-account email (the `client_email` value in the service-account JSON) and give it **Editor** access.
+3. Copy the spreadsheet ID from its URL (`https://docs.google.com/spreadsheets/d/<ID>/edit`) into `GOOGLE_SHEET_ID` in `.env`.
+4. Run:
 
-This creates **Certificate Automation Control Center**, adds three tabs, shares the Sheet with `GMAIL_SENDER` as an editor without sending a notification, saves the new ID into `.env`, and prints the Sheet URL.
+   ```powershell
+   python main.py --init
+   ```
+
+The script opens that existing blank Sheet and creates/populates the `Students`, `Settings`, and `Unmatched_Files` tabs, including their headers and default settings. It preserves existing data and only adds missing headers or default settings, so `--init` can be safely rerun. The Sheet remains owned by your Google account.
 
 The `Students` tab has these columns:
 
@@ -93,7 +98,7 @@ Set `WORKFLOW_MODE` to `GENERATE_TEMPLATE`.
 
 Use the literal placeholders `{{Student Name}}` and `{{Course}}` in the template. The tool creates a per-student PDF. Google Slides is customized via the free Slides API and exported to PDF. Local Office files are edited with `python-pptx`/`python-docx` and converted using LibreOffice; DOCX can alternatively use `docx2pdf` if Microsoft Word is installed.
 
-Generated PDFs are kept in `.certificate_staging` locally. If `DRIVE_ARCHIVE_FOLDER_ID` is set, the control-center Sheet is moved to that Drive folder and generated PDFs are uploaded there; `Notes` stores the Drive file reference used by `--send`. The service account needs editor access to the archive folder.
+Generated PDFs are kept in `.certificate_staging` locally. If `DRIVE_ARCHIVE_FOLDER_ID` is set, generated PDFs are also uploaded to that Drive folder and `Notes` stores the Drive file reference used by `--send`. The service account needs editor access to the archive folder. The control-center Sheet stays in the Google Drive account that created it.
 
 ## 5. Gmail API OAuth
 

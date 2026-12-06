@@ -43,7 +43,6 @@ except ImportError:
     Presentation = None
 
 
-TITLE = "Certificate Automation Control Center"
 STUDENTS_HEADERS = (
     "Student Name",
     "Email",
@@ -119,7 +118,7 @@ def parse_args() -> argparse.Namespace:
         description="Stage student certificates and send only after the configured approval checks."
     )
     actions = parser.add_mutually_exclusive_group()
-    actions.add_argument("--init", action="store_true", help="Create and configure a new control-center Sheet.")
+    actions.add_argument("--init", action="store_true", help="Initialize the existing control-center Sheet.")
     actions.add_argument("--stage", action="store_true", help="Match or generate certificates; never sends email.")
     actions.add_argument("--send", action="store_true", help="Send eligible staged certificates after confirmation.")
     return parser.parse_args()
@@ -198,49 +197,87 @@ def _set_sheet_values(worksheet: gspread.Worksheet, values: list[list[str]]) -> 
     worksheet.update(values, "A1", value_input_option="RAW")
 
 
-def initialize_sheet(client: gspread.Client, drive: Any) -> gspread.Spreadsheet:
-    sender = _env_value("GMAIL_SENDER")
-    if not sender:
-        raise ValueError("GMAIL_SENDER is required to share the new spreadsheet with you.")
+def _get_or_add_worksheet(
+    spreadsheet: gspread.Spreadsheet,
+    title: str,
+    *,
+    rows: int,
+    cols: int,
+) -> gspread.Worksheet:
+    try:
+        return spreadsheet.worksheet(title)
+    except gspread.WorksheetNotFound:
+        if title == "Students":
+            worksheets = spreadsheet.worksheets()
+            if len(worksheets) == 1 and worksheets[0].title == "Sheet1":
+                worksheets[0].update_title(title)
+                return worksheets[0]
+        return spreadsheet.add_worksheet(title=title, rows=rows, cols=cols)
 
-    spreadsheet = client.create(TITLE)
-    students_sheet = spreadsheet.sheet1
-    students_sheet.update_title("Students")
-    _set_sheet_values(students_sheet, [list(STUDENTS_HEADERS)])
 
-    settings_sheet = spreadsheet.add_worksheet(title="Settings", rows=20, cols=2)
-    _set_sheet_values(settings_sheet, [["Setting", "Value"], *[list(row) for row in DEFAULT_SETTINGS]])
+def _initialize_header(
+    worksheet: gspread.Worksheet,
+    required_headers: Sequence[str],
+) -> None:
+    values = worksheet.get_all_values()
+    existing_headers = values[0] if values else []
+    if not any(value.strip() for value in existing_headers):
+        _set_sheet_values(worksheet, [list(required_headers)])
+        return
 
-    unmatched_sheet = spreadsheet.add_worksheet(title="Unmatched_Files", rows=100, cols=3)
-    _set_sheet_values(unmatched_sheet, [list(UNMATCHED_HEADERS)])
+    present = {header.strip().casefold() for header in existing_headers}
+    missing = [header for header in required_headers if header.casefold() not in present]
+    if missing:
+        _set_sheet_values(worksheet, [existing_headers + missing])
 
-    archive_folder_id = _env_value("DRIVE_ARCHIVE_FOLDER_ID")
-    if archive_folder_id:
-        file_metadata = drive.files().get(
-            fileId=spreadsheet.id,
-            fields="parents",
-            supportsAllDrives=True,
-        ).execute()
-        previous_parents = ",".join(file_metadata.get("parents", []))
-        update_args = {
-            "fileId": spreadsheet.id,
-            "addParents": archive_folder_id,
-            "fields": "id, parents",
+
+def initialize_sheet(client: gspread.Client) -> gspread.Spreadsheet:
+    sheet_id = _env_value("GOOGLE_SHEET_ID")
+    if not sheet_id:
+        raise ValueError(
+            "Create a blank Google Sheet in your own Drive, share it with the service-account "
+            "email as Editor, and set its ID as GOOGLE_SHEET_ID in .env. Then run --init. "
+            "Google service accounts cannot create files in personal Drive storage."
+        )
+
+    spreadsheet = client.open_by_key(sheet_id)
+    students_sheet = _get_or_add_worksheet(
+        spreadsheet,
+        "Students",
+        rows=1000,
+        cols=len(STUDENTS_HEADERS),
+    )
+    _initialize_header(students_sheet, STUDENTS_HEADERS)
+
+    settings_sheet = _get_or_add_worksheet(spreadsheet, "Settings", rows=20, cols=2)
+    settings_values = settings_sheet.get_all_values()
+    if not settings_values or not any(value.strip() for value in settings_values[0]):
+        _set_sheet_values(
+            settings_sheet,
+            [["Setting", "Value"], *[list(row) for row in DEFAULT_SETTINGS]],
+        )
+    else:
+        settings_header = {value.strip().casefold(): index for index, value in enumerate(settings_values[0])}
+        if not {"setting", "value"}.issubset(settings_header):
+            raise ValueError("Settings tab must have 'Setting' and 'Value' columns.")
+        configured = {
+            row[settings_header["setting"]].strip().upper()
+            for row in settings_values[1:]
+            if settings_header["setting"] < len(row)
         }
-        if previous_parents:
-            update_args["removeParents"] = previous_parents
-        update_args["supportsAllDrives"] = True
-        drive.files().update(**update_args).execute()
+        for key, value in DEFAULT_SETTINGS:
+            if key not in configured:
+                settings_sheet.append_row([key, value], value_input_option="RAW")
 
-    drive.permissions().create(
-        fileId=spreadsheet.id,
-        body={"type": "user", "role": "writer", "emailAddress": sender},
-        sendNotificationEmail=False,
-        fields="id",
-    ).execute()
-    _save_sheet_id(spreadsheet.id)
-    print(f"Created control center: https://docs.google.com/spreadsheets/d/{spreadsheet.id}/edit")
-    print(f"Saved GOOGLE_SHEET_ID to {_env_path()}")
+    unmatched_sheet = _get_or_add_worksheet(
+        spreadsheet,
+        "Unmatched_Files",
+        rows=100,
+        cols=len(UNMATCHED_HEADERS),
+    )
+    _initialize_header(unmatched_sheet, UNMATCHED_HEADERS)
+
+    print(f"Initialized control center: https://docs.google.com/spreadsheets/d/{spreadsheet.id}/edit")
     return spreadsheet
 
 
@@ -896,7 +933,7 @@ def main() -> None:
     sheet_id = _env_value("GOOGLE_SHEET_ID")
 
     if args.init or not sheet_id:
-        spreadsheet = initialize_sheet(client, drive)
+        spreadsheet = initialize_sheet(client)
         if args.init or not (args.stage or args.send):
             return
         services = Services(spreadsheet, drive, slides)
