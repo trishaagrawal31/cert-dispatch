@@ -203,7 +203,7 @@ def authenticate_gmail(scopes: Sequence[str] = GMAIL_SCOPES) -> Any:
                 str(oauth_credentials_path),
                 scopes=scopes,
             )
-            credentials = flow.run_local_server(port=0)
+            credentials = flow.run_local_server(port=0, prompt="consent")
             granted_scopes = _scope_set(credentials.granted_scopes) or set(scopes)
             missing_scopes = set(scopes) - granted_scopes
             if missing_scopes:
