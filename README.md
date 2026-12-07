@@ -106,13 +106,13 @@ Set `WORKFLOW_MODE` to `GENERATE_TEMPLATE`.
 
 #### Canva setup
 
-1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add two text data fields named exactly `STUDENT_NAME` and `COURSE` to the corresponding text elements.
+1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add one text data field named exactly `STUDENT_NAME` to the text element where the student's name should appear. Do not add a `COURSE` field if the certificate should not include a course.
 2. Enable multi-factor authentication on your Canva account. In the [Canva Developer Portal](https://www.canva.com/developers/), create a Canva REST API app for Canva for your platform using user OAuth (not a service app). For an individual Canva Pro account, use a public app; private apps require an Enterprise team. Enable these scopes: `design:content:read`, `design:content:write`, and `design:meta:read`.
 3. Add this redirect URL to the app's OAuth settings: `http://127.0.0.1:8765/callback`.
 4. Put the app's client ID and client secret in `.env` as `CANVA_CLIENT_ID` and `CANVA_CLIENT_SECRET`. Set `CANVA_REDIRECT_URI` to the same redirect URL. Copy the design ID from the Canva design URL into `CANVA_DESIGN_ID`.
 5. Set `DRIVE_ARCHIVE_FOLDER_ID` to the destination folder's ID and share that folder with the Google service account as an editor. The Canva-generated PDF is uploaded there and its Drive ID is recorded in the student row.
 
-The first Canva-based `--stage` run opens a browser for Canva authorization and saves a refreshable token to `CANVA_TOKEN_JSON` (default `canva-token.json`). Canva Pro supports the design Autofill API used here. Canva creates a personalized design in your Canva account for each student; the app downloads its PDF to `.certificate_staging` and uploads that PDF to Google Drive. The generated Canva designs remain in Canva. Student names and course names are sent to Canva to generate the designs, so confirm this is permitted by your institution's privacy requirements. Keep the client secret and token file private.
+The first Canva-based `--stage` run opens a browser for Canva authorization and saves a refreshable token to `CANVA_TOKEN_JSON` (default `canva-token.json`). Canva Pro supports the design Autofill API used here. Canva creates a personalized design in your Canva account for each student; the app downloads its PDF to `.certificate_staging` and uploads that PDF to Google Drive. The generated Canva designs remain in Canva. Only student names are sent to Canva for the Canva workflow, so confirm this is permitted by your institution's privacy requirements. Keep the client secret and token file private.
 
 Local Office files use the literal placeholders `{{Student Name}}` and `{{Course}}`. They are edited with `python-pptx`/`python-docx` and converted using LibreOffice; DOCX can alternatively use `docx2pdf` if Microsoft Word is installed.
 

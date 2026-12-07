@@ -25,7 +25,6 @@ class CanvaExportTests(unittest.TestCase):
             {
                 "dataset": {
                     "STUDENT_NAME": {"type": "text"},
-                    "COURSE": {"type": "text"},
                 }
             },
             {"job": {"id": "autofill-job"}},
@@ -55,7 +54,6 @@ class CanvaExportTests(unittest.TestCase):
             self.client.export_design_to_pdf(
                 "template-design",
                 "Student Example",
-                "Robotics",
                 output,
             )
 
@@ -69,7 +67,6 @@ class CanvaExportTests(unittest.TestCase):
                         "design_id": "template-design",
                         "data": {
                             "STUDENT_NAME": {"type": "text", "text": "Student Example"},
-                            "COURSE": {"type": "text", "text": "Robotics"},
                         },
                     },
                 ),
@@ -89,13 +86,13 @@ class CanvaExportTests(unittest.TestCase):
             self.assertTrue(output.read_bytes().startswith(b"%PDF-"))
             download.assert_called_once()
 
-    def test_rejects_design_without_expected_text_fields(self) -> None:
+    def test_rejects_design_without_student_name_field(self) -> None:
         with patch.object(
             self.client,
             "_api_request",
-            return_value={"dataset": {"STUDENT_NAME": {"type": "text"}}},
+            return_value={"dataset": {}},
         ):
-            with self.assertRaisesRegex(ValueError, "COURSE"):
+            with self.assertRaisesRegex(ValueError, "STUDENT_NAME"):
                 self.client.validate_design_template("template-design")
 
 

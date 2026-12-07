@@ -721,7 +721,6 @@ def stage_generated(
             canva_client.export_design_to_pdf(
                 template_value,
                 student.name,
-                student.course,
                 output,
             )
             drive_file_id = _archive_pdf(services.drive, output)

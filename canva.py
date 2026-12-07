@@ -28,7 +28,7 @@ DEFAULT_REDIRECT_URI = "http://127.0.0.1:8765/callback"
 POLL_INTERVAL_SECONDS = 2
 JOB_TIMEOUT_SECONDS = 180
 MIN_EXPORT_INTERVAL_SECONDS = 3.1
-TEXT_FIELDS = ("STUDENT_NAME", "COURSE")
+TEXT_FIELDS = ("STUDENT_NAME",)
 
 
 def _read_json_response(response: Any) -> dict[str, Any]:
@@ -326,7 +326,6 @@ class CanvaClient:
         self,
         design_id: str,
         student_name: str,
-        course: str,
         output: Path,
     ) -> None:
         access_token = self._get_access_token()
@@ -339,7 +338,6 @@ class CanvaClient:
                 "design_id": design_id,
                 "data": {
                     "STUDENT_NAME": {"type": "text", "text": student_name},
-                    "COURSE": {"type": "text", "text": course},
                 },
             },
         )
