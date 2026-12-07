@@ -4,11 +4,11 @@ A local Python tool that stages certificates, reads student records and settings
 
 ## Safety: approval is required before email
 
-- `--stage` only matches or generates certificates; it never sends email.
-- `--draft` only creates or refreshes Gmail drafts for staged rows with `Status` exactly `Approved`; it never sends them.
-- `--send` temporarily sets the configured Gmail alias's display name while sending each certificate, then restores its previous name.
+- `stage` only matches or generates certificates; it never sends email.
+- `draft` creates or refreshes Gmail drafts for staged rows with `Status` exactly `Approved`; it never sends them.
+- `send` temporarily sets the configured Gmail alias's display name while sending each certificate, then restores its previous name.
 - Other mail sent from the same account at that exact time may briefly use the temporary certificate sender name.
-- With `HUMAN_IN_THE_LOOP=TRUE` (the default), a student row must have `Status` exactly `Approved` before `--send` considers it.
+- With `HUMAN_IN_THE_LOOP=TRUE` (the default), a student row must have `Status` exactly `Approved` before `send` considers it.
 - With `HUMAN_IN_THE_LOOP=FALSE`, only staged rows marked `Ready to Send` or `Approved` can be sent.
 - Every send run prints the recipient list and requires typing `SEND` at a final CLI prompt. Any other input sends nothing.
 - A successful send changes the row to `Sent`. A failure changes it to `Error` and records the error detail.
@@ -24,6 +24,35 @@ Review the staged certificate and recipient before approving. Do not share the c
 - Tesseract OCR and Poppler for scanned PDFs and image certificates
 - For local `.pptx`/`.docx` template output as PDF, install free **LibreOffice** and make `soffice` available on `PATH`. For DOCX, `docx2pdf` is also supported where Microsoft Word is already installed.
 
+## Project layout
+
+```text
+src/
+  cert_dispatch/
+    __main__.py         Package command entry point
+    certificates.py     Matching, template rendering, and staging
+    emailing.py         Gmail messages, drafts, and sending
+    google_services.py  Google authentication, Sheets, and Drive
+    canva.py            Canva OAuth and Autofill integration
+    cli.py              Command dispatch
+    config.py           CLI arguments and local configuration
+    models.py           Shared data structures and defaults
+    utils.py            Shared helpers
+tests/                  Automated unit tests
+pyproject.toml          Package metadata and CLI entry point
+requirements.txt        Runtime dependencies
+```
+
+After installing the project, use concise commands such as `cert-dispatch draft` and
+`cert-dispatch stage`. You can also use `python -m cert_dispatch draft`. The legacy
+`--draft` and `--stage` forms remain supported.
+
+Run the test suite from the project directory:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
 ## 1. Install
 
 From the project directory in PowerShell:
@@ -31,11 +60,11 @@ From the project directory in PowerShell:
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -e .
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. Create a blank Google Sheet in your own Drive, share it with the service account as an editor, and put its ID in `GOOGLE_SHEET_ID` before running `--init`. Fill in `GMAIL_SENDER` and customize `GMAIL_SENDER_NAME` for the email's visible sender. Keep `.env`, API client secrets, and token files private; never commit them.
+Edit `.env` and set `SERVICE_ACCOUNT_JSON` to the path of your downloaded key. Create a blank Google Sheet in your own Drive, share it with the service account as an editor, and put its ID in `GOOGLE_SHEET_ID` before running `cert-dispatch init`. Fill in `GMAIL_SENDER` and customize `GMAIL_SENDER_NAME` for the email's visible sender. Keep `.env`, API client secrets, and token files private; never commit them.
 
 ## 2. Create the free Google Cloud service account
 
@@ -57,10 +86,10 @@ Google service accounts do not have personal Drive storage quota, so create the 
 4. Run:
 
    ```powershell
-   python main.py --init
+   cert-dispatch init
    ```
 
-The script opens that existing blank Sheet and creates/populates the `Students`, `Settings`, and `Unmatched_Files` tabs, including their headers and default settings. It preserves existing data and only adds missing headers or default settings, so `--init` can be safely rerun. The Sheet remains owned by your Google account.
+The script opens that existing blank Sheet and creates/populates the `Students`, `Settings`, and `Unmatched_Files` tabs, including their headers and default settings. It preserves existing data and only adds missing headers or default settings, so `cert-dispatch init` can be safely rerun. The Sheet remains owned by your Google account.
 
 The `Students` tab has these columns:
 
@@ -110,13 +139,13 @@ Set `WORKFLOW_MODE` to `GENERATE_TEMPLATE`.
 2. Enable multi-factor authentication on your Canva account. In the [Canva Developer Portal](https://www.canva.com/developers/), create a Canva REST API app for Canva for your platform using user OAuth (not a service app). For an individual Canva Pro account, use a public app; private apps require an Enterprise team. Enable these scopes: `design:content:read`, `design:content:write`, and `design:meta:read`.
 3. Add this redirect URL to the app's OAuth settings: `http://127.0.0.1:8765/callback`.
 4. Put the app's client ID and client secret in `.env` as `CANVA_CLIENT_ID` and `CANVA_CLIENT_SECRET`. Set `CANVA_REDIRECT_URI` to the same redirect URL. Copy the design ID from the Canva design URL into `CANVA_DESIGN_ID`.
-5. Set `DRIVE_ARCHIVE_FOLDER_ID` to the destination folder's ID and share that folder with the Google service account as an editor. The Canva-generated PDF is uploaded there and its Drive ID is recorded in the student row.
+5. Set `DRIVE_ARCHIVE_FOLDER_ID` to a folder inside a Shared Drive and add the Google service account as a **Contributor** or higher. Service accounts have no storage quota for uploads to personal My Drive folders, so sharing a My Drive folder with the service account is not sufficient. The Canva-generated PDF is uploaded to the Shared Drive and its Drive ID is recorded in the student row.
 
-The first Canva-based `--stage` run opens a browser for Canva authorization and saves a refreshable token to `CANVA_TOKEN_JSON` (default `canva-token.json`). Canva Pro supports the design Autofill API used here. Canva creates a personalized design in your Canva account for each student; the app downloads its PDF to `.certificate_staging` and uploads that PDF to Google Drive. The generated Canva designs remain in Canva. Only student names are sent to Canva for the Canva workflow, so confirm this is permitted by your institution's privacy requirements. Keep the client secret and token file private.
+The first Canva-based `stage` run opens a browser for Canva authorization and saves a refreshable token to `CANVA_TOKEN_JSON` (default `canva-token.json`). Canva Pro supports the design Autofill API used here. Canva creates a personalized design in your Canva account for each student; the app downloads its PDF to `.certificate_staging` and uploads that PDF to Google Drive. The generated Canva designs remain in Canva. Only student names are sent to Canva for the Canva workflow, so confirm this is permitted by your institution's privacy requirements. Keep the client secret and token file private.
 
 Local Office files use the literal placeholders `{{Student Name}}` and `{{Course}}`. They are edited with `python-pptx`/`python-docx` and converted using LibreOffice; DOCX can alternatively use `docx2pdf` if Microsoft Word is installed.
 
-Generated PDFs are kept in `.certificate_staging` locally. Canva generation requires `DRIVE_ARCHIVE_FOLDER_ID`; local Office generation uploads PDFs there when it is set. `Notes` stores the Drive file reference used by `--send`. The control-center Sheet stays in the Google Drive account that created it.
+Generated PDFs are kept in `.certificate_staging` locally. Canva generation requires `DRIVE_ARCHIVE_FOLDER_ID`; local Office generation uploads PDFs there when it is set. Any Drive archive folder used for uploads must be in a Shared Drive accessible to the service account. `Notes` stores the Drive file reference used by `send`. The control-center Sheet stays in the Google Drive account that created it.
 
 ## 5. Gmail API OAuth
 
@@ -126,7 +155,7 @@ Generated PDFs are kept in `.certificate_staging` locally. Canva generation requ
 4. Download the client JSON and save it locally. Set `OAUTH_CREDENTIALS_JSON` to that file's path in `.env`.
 5. Set `GMAIL_SENDER` to the AIRC alias address configured in Gmail **Send mail as** (not the account's personal/default address). Set `GMAIL_SENDER_NAME` to the name already configured for that alias; the example uses `AI & Robotics Center (AIRC)`. The program sends from this alias without changing Gmail's sender settings. The Settings tab's `EMAIL_SIGNATURE_NAME` and `EMAIL_SIGNATURE_TITLE` control the sign-off inside the message, not the From name. To copy recipients on every message, enter comma-separated addresses in `EMAIL_CC` in the Settings tab.
 6. To show a logo beneath the email body/sign-off, set `EMAIL_LOGO_PATH` in `.env` to a local PNG, JPEG, or GIF file. The HTML version embeds the image inline at 140 pixels wide (responsive on smaller screens); it is not sent as a separate attachment.
-7. The first `--draft` or `--send` run opens a browser for Google sign-in and consent. The script saves a refreshable OAuth token at `OAUTH_TOKEN_JSON`; later runs reuse it and refresh access when needed. The `gmail.compose` scope is used for both drafts and sending. No Gmail settings scope is needed because the alias is preconfigured in Gmail.
+7. The first `draft` or `send` command opens a browser for Google sign-in and consent. The script saves a refreshable OAuth token at `OAUTH_TOKEN_JSON`; later runs reuse it and refresh access when needed. The `gmail.compose` scope is used for both drafts and sending. No Gmail settings scope is needed because the alias is preconfigured in Gmail.
 
 Do not upload or share the OAuth client JSON or token file. Both are excluded by `.gitignore`. A university Google Workspace administrator may restrict OAuth apps or Gmail scopes; if authorization is blocked, ask the administrator to allow this app rather than using SMTP or an App Password.
 
@@ -135,7 +164,7 @@ Do not upload or share the OAuth client JSON or token file. Both are excluded by
 Stage certificates:
 
 ```powershell
-python main.py --stage
+cert-dispatch stage
 ```
 
 Staging never sends email. It changes matched/generated rows to `Pending Approval` when the human-in-the-loop setting is `TRUE`; change a row's status to exactly `Approved` after reviewing it. If the setting is `FALSE`, stage writes `Ready to Send`.
@@ -143,26 +172,27 @@ Staging never sends email. It changes matched/generated rows to `Pending Approva
 To preview the fully composed message in Gmail without sending:
 
 ```powershell
-python main.py --draft
+cert-dispatch draft
 ```
 
-Type `DRAFT` when prompted. Only staged rows with `Status` exactly `Approved` are included. Drafting does not change the approval status or send an email. The draft ID is stored in the row's `Notes`. Running `--draft` again updates that same Gmail draft using the latest `EMAIL_BODY`, subject, signature, CC, and logo from the Sheet and `.env`; it does not create duplicates. Updating replaces any manual edits made directly in that Gmail draft, so make final edits in Gmail after the last `--draft` run.
+Only staged rows with `Status` exactly `Approved` are included. Drafting does not change the approval status or send an email. The draft ID is stored in the row's `Notes`. Running `cert-dispatch draft` again updates that same Gmail draft using the latest `EMAIL_BODY`, subject, signature, CC, and logo from the Sheet and `.env`; it does not create duplicates. Updating replaces any manual edits made directly in that Gmail draft, so make final edits in Gmail after the last draft run.
 
-Drafts created by an earlier version for rows that are not approved are left untouched in Gmail, but will not be updated or sent by `--draft`. Delete any such older drafts manually if you no longer need them.
+Drafts created by an earlier version for rows that are not approved are left untouched in Gmail, but will not be updated or sent by the `draft` command. Delete any such older drafts manually if you no longer need them.
 
 Send eligible staged certificates:
 
 ```powershell
-python main.py --send
+cert-dispatch send
 ```
 
-The script lists the recipients and asks for the exact word `SEND`. It sends nothing unless this confirmation is entered and the status rule above is satisfied. If you created a Gmail draft for a row, `--send` sends that draft (including edits you made in Gmail); otherwise it composes and sends the message directly. Certificates are attached as PDFs with a clean `{Student Name}_Certificate.pdf` filename. A successful send records `Sent` and a UTC timestamp. Failed sends are recorded as `Error` with the staged-file reference preserved in `Notes`; after fixing the issue, explicitly set the status back to `Approved` (HITL on) or `Ready to Send` (HITL off) before retrying with `--send`.
+The script lists the recipients and asks for the exact word `SEND`. It sends nothing unless this confirmation is entered and the status rule above is satisfied. If you created a Gmail draft for a row, `send` sends that draft (including edits you made in Gmail); otherwise it composes and sends the message directly. Certificates are attached as PDFs with a clean `{Student Name}_Certificate.pdf` filename. A successful send records `Sent` and a UTC timestamp. Failed sends are recorded as `Error` with the staged-file reference preserved in `Notes`; after fixing the issue, explicitly set the status back to `Approved` (HITL on) or `Ready to Send` (HITL off) before retrying with `send`.
 
 ## Troubleshooting
 
-- **Permission denied:** Share the Sheet/source/template/archive folder with the service-account email. The Gmail sender address is not the service account.
+- **Drive archive upload error:** Put the archive folder in a Shared Drive and add the service account as a Contributor or higher. Service accounts cannot upload into personal My Drive storage because they have no storage quota.
+- **Permission denied:** Share the Sheet/source folder with the service-account email. The Gmail sender address is not the service account.
 - **OCR/Poppler error:** Install Tesseract and Poppler and confirm their executables are on `PATH`.
 - **Local Office conversion error:** Install LibreOffice and ensure `soffice` is available. `docx2pdf` needs Microsoft Word on supported systems.
 - **Gmail authorization error:** Confirm Gmail API is enabled, the correct account is an OAuth test user if the app is in Testing, and Workspace policy permits `gmail.compose`.
-- **Gmail draft not found (404):** The draft may have been deleted or already sent outside this tool. Check Gmail's Sent folder first to avoid a duplicate. If it was not sent, set the row's `Status` back to `Approved`, run `--draft` to recreate the missing draft, then run `--send`.
+- **Gmail draft not found (404):** The draft may have been deleted or already sent outside this tool. Check Gmail's Sent folder first to avoid a duplicate. If it was not sent, set the row's `Status` back to `Approved`, run `cert-dispatch draft` to recreate the missing draft, then run `cert-dispatch send`.
 - **No students staged/sent:** Confirm student `Status` is blank or `Pending` before staging. For sending, verify each row's status follows the current `HUMAN_IN_THE_LOOP` setting and that `Notes` contains staged certificate metadata.

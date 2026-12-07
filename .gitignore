@@ -5,6 +5,9 @@
 __pycache__/
 *.py[cod]
 .certificate_staging/
+build/
+dist/
+*.egg-info/
 /credentials/
 *service-account*.json
 *service_account*.json

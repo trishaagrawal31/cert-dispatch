@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-from canva import CanvaClient
+from cert_dispatch.canva import CanvaClient
 
 
 class CanvaExportTests(unittest.TestCase):
@@ -47,7 +47,10 @@ class CanvaExportTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as temporary_directory,
             patch.object(self.client, "_api_request", side_effect=api_responses) as api_request,
-            patch("canva.urlopen", return_value=BytesIO(b"%PDF-1.7 test")) as download,
+            patch(
+                "cert_dispatch.canva.urlopen",
+                return_value=BytesIO(b"%PDF-1.7 test"),
+            ) as download,
         ):
             output = Path(temporary_directory) / "certificate.pdf"
             self.client.validate_design_template("template-design")

@@ -1,0 +1,21 @@
+{
+  "python.analysis.extraPaths": ["./src"],
+  "files.exclude": {
+    "**/.certificate_staging": true,
+    "**/.venv": true,
+    "**/__pycache__": true,
+    "**/canva-token*.json": true,
+    "**/oauth-credentials*.json": true,
+    "**/service-account*.json": true,
+    "**/token*.json": true
+  },
+  "search.exclude": {
+    "**/.certificate_staging": true,
+    "**/.venv": true,
+    "**/__pycache__": true,
+    "**/canva-token*.json": true,
+    "**/oauth-credentials*.json": true,
+    "**/service-account*.json": true,
+    "**/token*.json": true
+  }
+}
