@@ -49,6 +49,7 @@ DEFAULT_SETTINGS = (
     ("QR_X_MM", "221.5"),
     ("QR_Y_MM", "20.5"),
     ("QR_SIZE_MM", "17"),
+    ("QR_COLOR", "WHITE"),
 )
 
 

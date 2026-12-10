@@ -151,6 +151,7 @@ def attach_credential(
         x_mm=float(settings["QR_X_MM"]),
         y_mm=float(settings["QR_Y_MM"]),
         size_mm=float(settings["QR_SIZE_MM"]),
+        qr_color=settings.get("QR_COLOR", "WHITE"),
     )
     row["Verify URL"] = url
 
@@ -422,7 +423,10 @@ def stage_generated(
                 credential_row["Verify URL"] = verify_url_value
                 if "QR_CODE" in canva_fields:
                     qr_asset_id = canva_client.upload_image_asset(
-                        make_qr_png(verify_url_value),
+                        make_qr_png(
+                            verify_url_value,
+                            foreground_color=settings.get("QR_COLOR", "WHITE"),
+                        ),
                         f"{credential_id}.png",
                     )
             native_qr_used = canva_client.export_design_to_pdf(

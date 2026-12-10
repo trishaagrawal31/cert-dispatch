@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from cert_dispatch.google_services import (
     _initialize_header,
     collect_existing_certificates,
+    load_settings,
     load_students,
 )
 from cert_dispatch.models import Services, Student, STUDENTS_HEADERS
@@ -102,6 +103,33 @@ class GoogleServiceTests(unittest.TestCase):
                 ) as certificates:
                     self.assertEqual(len(certificates), 1)
                     self.assertEqual(certificates[0].display_name, "existing.pdf")
+
+    def test_qr_color_setting_defaults_to_white_and_accepts_black(self) -> None:
+        spreadsheet = Mock()
+        worksheet = Mock()
+        worksheet.get_all_values.return_value = [
+            ["Setting", "Value"],
+            ["QR_COLOR", "black"],
+        ]
+        spreadsheet.worksheet.return_value = worksheet
+
+        settings = load_settings(spreadsheet)
+
+        self.assertEqual(settings["QR_COLOR"], "BLACK")
+
+        worksheet.get_all_values.return_value = [["Setting", "Value"]]
+        settings = load_settings(spreadsheet)
+        self.assertEqual(settings["QR_COLOR"], "WHITE")
+
+    def test_qr_color_setting_rejects_unsupported_values(self) -> None:
+        spreadsheet = Mock()
+        spreadsheet.worksheet.return_value.get_all_values.return_value = [
+            ["Setting", "Value"],
+            ["QR_COLOR", "auto"],
+        ]
+
+        with self.assertRaisesRegex(ValueError, "Settings.QR_COLOR must be WHITE or BLACK"):
+            load_settings(spreadsheet)
 
     def test_revoked_rows_are_not_returned_for_staging(self) -> None:
         indexes = {

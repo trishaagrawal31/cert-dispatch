@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import re
 import tempfile
@@ -6,10 +7,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
 from pypdf import PdfReader
 from reportlab.pdfgen import canvas
 
-from cert_dispatch.credentials import build_registry, new_credential_id, stamp_pdf
+from cert_dispatch.credentials import (
+    build_registry,
+    make_qr_png,
+    new_credential_id,
+    stamp_pdf,
+)
 
 
 class CredentialUtilityTests(unittest.TestCase):
@@ -25,6 +32,39 @@ class CredentialUtilityTests(unittest.TestCase):
         self.assertRegex(first, pattern)
         self.assertRegex(second, pattern)
         self.assertNotEqual(first, second)
+
+    def test_qr_png_is_transparent_and_supports_white_or_black_modules(self) -> None:
+        for color, expected_rgb in (
+            ("WHITE", (255, 255, 255)),
+            ("BLACK", (0, 0, 0)),
+        ):
+            with self.subTest(color=color):
+                image = Image.open(
+                    io.BytesIO(make_qr_png("https://verify.example/id", foreground_color=color))
+                ).convert("RGBA")
+
+                self.assertEqual(image.getpixel((0, 0))[3], 0)
+                visible_colors = {
+                    pixel[:3]
+                    for _, pixel in image.getcolors(image.width * image.height)
+                    if pixel[3] > 0
+                }
+                self.assertEqual(visible_colors, {expected_rgb})
+
+        default_image = Image.open(
+            io.BytesIO(make_qr_png("https://verify.example/id"))
+        ).convert("RGBA")
+        default_colors = {
+            pixel[:3]
+            for _, pixel in default_image.getcolors(
+                default_image.width * default_image.height
+            )
+            if pixel[3] > 0
+        }
+        self.assertEqual(default_colors, {(255, 255, 255)})
+
+        with self.assertRaisesRegex(ValueError, "must be WHITE or BLACK"):
+            make_qr_png("https://verify.example/id", foreground_color="blue")
 
     def test_stamp_pdf_preserves_page_count_and_dimensions(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -57,6 +97,10 @@ class CredentialUtilityTests(unittest.TestCase):
             ]
             self.assertEqual(len(stamped.pages), len(original_sizes))
             self.assertEqual(stamped_sizes, original_sizes)
+            xobjects = stamped.pages[0]["/Resources"]["/XObject"].get_object()
+            self.assertTrue(
+                any("/SMask" in image.get_object() for image in xobjects.values())
+            )
 
     def test_registry_only_publishes_sent_and_revoked_with_hashed_ids(self) -> None:
         rows = [

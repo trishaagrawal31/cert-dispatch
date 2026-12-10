@@ -118,9 +118,10 @@ Add a row per student. To stage a student, leave `Status` blank or set it to `Pe
 | `CREDENTIALS_ENABLED` | `TRUE` | `TRUE`, `FALSE` |
 | `CREDENTIAL_PREFIX` | `ARC` | Prefix for generated credential IDs |
 | `VERIFY_BASE_URL` | `https://<your-github-user>.github.io/airc-verify` | Public verification site URL |
-| `QR_X_MM` | `221.5` | QR tile left edge in mm from page bottom-left |
-| `QR_Y_MM` | `20.5` | QR tile bottom edge in mm from page bottom-left |
+| `QR_X_MM` | `221.5` | QR placement area's left edge in mm from page bottom-left |
+| `QR_Y_MM` | `20.5` | QR placement area's bottom edge in mm from page bottom-left |
 | `QR_SIZE_MM` | `17` | QR image size in mm |
+| `QR_COLOR` | `WHITE` | QR foreground color: `WHITE` for dark designs or `BLACK` for light designs; background stays transparent |
 
 Email subject and body support `{{Student Name}}` and `{{Course}}`.
 The signature name is bold and orange at 14 px, the title is bold, and the signature sits directly below the email closing without an extra blank line. The optional inline logo appears below it. Keep the name and title out of `EMAIL_BODY` to avoid showing them twice.
@@ -224,7 +225,7 @@ The script lists the recipients and asks for the exact word `SEND`. It sends not
 
 ## 7. Verifiable credentials
 
-With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID, stores it with its verification URL in the student row, and adds a locally generated QR code to the PDF. Canva designs can use the optional `QR_CODE` image field for native placement; otherwise the QR is stamped onto the exported PDF. Local Office templates can include `{{Credential ID}}`.
+With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID, stores it with its verification URL in the student row, and adds a locally generated QR code to the PDF. QR backgrounds are transparent; `QR_COLOR` defaults to white for dark designs, and can be set to black for light designs. Canva designs can use the optional `QR_CODE` image field for native placement; otherwise the QR is stamped onto the exported PDF. Local Office templates can include `{{Credential ID}}`.
 
 To publish the verification page:
 

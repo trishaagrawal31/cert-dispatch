@@ -1,3 +1,4 @@
+import io
 import json
 import tempfile
 import unittest
@@ -270,6 +271,7 @@ class CredentialStagingTests(unittest.TestCase):
             self.assertTrue(staged_pdf.is_file())
             self.assertTrue(staged_pdf.read_bytes().startswith(b"%PDF"))
             stamp.assert_called_once()
+            self.assertEqual(stamp.call_args.kwargs["qr_color"], "WHITE")
             note_data = json.loads(worksheet.update.call_args.args[0][0][_indexes()["notes"]])
             self.assertEqual(note_data["kind"], "local")
             self.assertEqual(Path(note_data["reference"]), staged_pdf.resolve())
@@ -313,13 +315,15 @@ class CredentialStagingTests(unittest.TestCase):
                     "QR_X_MM": "221.5",
                     "QR_Y_MM": "20.5",
                     "QR_SIZE_MM": "17",
+                    "QR_COLOR": "BLACK",
                 }
                 env_values = {
                     "CANVA_DESIGN_ID": "design-id",
                     "DRIVE_ARCHIVE_FOLDER_ID": "archive-folder-id",
                 }
 
-                def stamp(*_args: object, **_kwargs: object) -> None:
+                def stamp(*_args: object, **kwargs: object) -> None:
+                    self.assertEqual(kwargs["qr_color"], "BLACK")
                     events.append("stamp")
 
                 def archive(_drive: object, _pdf_path: Path) -> str:
@@ -350,6 +354,17 @@ class CredentialStagingTests(unittest.TestCase):
 
                 if native_qr:
                     canva_client.upload_image_asset.assert_called_once()
+                    qr_png = canva_client.upload_image_asset.call_args.args[0]
+                    qr_image = Image.open(io.BytesIO(qr_png)).convert("RGBA")
+                    qr_colors = {
+                        pixel[:3]
+                        for _, pixel in qr_image.getcolors(
+                            qr_image.width * qr_image.height
+                        )
+                        if pixel[3] > 0
+                    }
+                    self.assertEqual(qr_image.getpixel((0, 0))[3], 0)
+                    self.assertEqual(qr_colors, {(0, 0, 0)})
                     self.assertEqual(events, ["archive"])
                 else:
                     canva_client.upload_image_asset.assert_not_called()

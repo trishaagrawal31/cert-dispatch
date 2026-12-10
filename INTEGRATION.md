@@ -35,11 +35,12 @@ DEFAULT_SETTINGS.update({
     "CREDENTIALS_ENABLED": "TRUE",
     "CREDENTIAL_PREFIX": "ARC",
     "VERIFY_BASE_URL": "https://<your-github-user>.github.io/airc-verify",
-    # Where the QR tile goes, in mm from the page's bottom-left corner.
-    # These defaults sit exactly over the QR spot on the A4-landscape design.
+    # Where the transparent QR placement area goes, in mm from the page's bottom-left.
+    # These defaults sit over the QR spot on the A4-landscape design.
     "QR_X_MM": "221.5",
     "QR_Y_MM": "20.5",
     "QR_SIZE_MM": "17",
+    "QR_COLOR": "WHITE",
 })
 ```
 
@@ -65,6 +66,7 @@ def attach_credential(row, pdf_path, settings, all_rows):
         x_mm=float(settings["QR_X_MM"]),
         y_mm=float(settings["QR_Y_MM"]),
         size_mm=float(settings["QR_SIZE_MM"]),
+        qr_color=settings.get("QR_COLOR", "WHITE"),
     )
     row["Credential ID"] = cid
     row["Verify URL"] = url
@@ -104,6 +106,7 @@ Only `Sent` and `Revoked` rows are published, so a QR scans as valid only after 
 ## Privacy, by design
 
 - **High-entropy IDs.** New IDs use a 26-character random suffix (`ARC-2026-<26 chars>`, about 130 bits), making guessing infeasible. Previously issued IDs are kept unchanged so printed certificates continue to verify.
+- **Transparent QR images.** QR modules default to white for dark designs; set the `QR_COLOR` Sheet setting to `BLACK` for light designs. The QR background remains transparent.
 - **No student details in the public registry.** `registry.json` is keyed by SHA-256 hashes and publishes only `valid` or `revoked` status. It never contains names, workshops, issue dates, or contact details.
 - **No holder identification.** The page verifies that an ID was issued, but the verifier must confirm the holder's identity separately. Legacy short IDs may still reveal validity status if guessed, but no personal details are exposed.
 - **ID stays out of server logs.** The ID travels in the URL `#fragment`, which browsers never send to the server.

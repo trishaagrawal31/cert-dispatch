@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Iterable, Mapping
 
 import qrcode
+from PIL import Image, ImageDraw
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
@@ -41,15 +42,42 @@ def verify_url(base_url: str, credential_id: str) -> str:
     return f"{base_url.rstrip('/')}/#{credential_id}"
 
 
-def make_qr_png(data: str, box_size: int = 12) -> bytes:
+def make_qr_png(
+    data: str,
+    box_size: int = 12,
+    foreground_color: str = "WHITE",
+) -> bytes:
+    colors = {
+        "WHITE": (255, 255, 255, 255),
+        "BLACK": (0, 0, 0, 255),
+    }
+    color_name = foreground_color.strip().upper()
+    if color_name not in colors:
+        raise ValueError("QR foreground color must be WHITE or BLACK.")
+
     qr = qrcode.QRCode(
         error_correction=qrcode.constants.ERROR_CORRECT_M,
         box_size=box_size,
-        border=2,  # quiet zone in modules; the white tile adds more
+        border=4,
     )
     qr.add_data(data)
     qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
+    modules = qr.get_matrix()
+    img = Image.new(
+        "RGBA",
+        (len(modules[0]) * box_size, len(modules) * box_size),
+        (0, 0, 0, 0),
+    )
+    draw = ImageDraw.Draw(img)
+    for row_index, row in enumerate(modules):
+        for column_index, module in enumerate(row):
+            if module:
+                left = column_index * box_size
+                top = row_index * box_size
+                draw.rectangle(
+                    (left, top, left + box_size - 1, top + box_size - 1),
+                    fill=colors[color_name],
+                )
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -65,12 +93,12 @@ def stamp_pdf(
     size_mm: float,
     pad_mm: float = 1.5,
     page_index: int = 0,
+    qr_color: str = "WHITE",
 ) -> None:
-    """Overlay a QR (on a white tile) onto one page of a PDF.
+    """Overlay a transparent QR onto one page of a PDF.
 
-    x_mm / y_mm are the tile's bottom-left corner, measured from the page's
-    bottom-left. The white tile keeps the code scannable on dark designs,
-    since many phone readers fail on light-on-dark QR codes.
+    x_mm / y_mm anchor the lower-left of the old white-tile placement area;
+    pad_mm keeps the QR in its existing position while leaving the page visible.
     """
     reader = PdfReader(str(src))
     page = reader.pages[page_index]
@@ -79,15 +107,13 @@ def stamp_pdf(
 
     overlay_buf = io.BytesIO()
     c = canvas.Canvas(overlay_buf, pagesize=(w, h))
-    tile = (size_mm + 2 * pad_mm) * mm
-    c.setFillColorRGB(1, 1, 1)
-    c.roundRect(x_mm * mm, y_mm * mm, tile, tile, 1.2 * mm, stroke=0, fill=1)
     c.drawImage(
-        ImageReader(io.BytesIO(make_qr_png(url))),
+        ImageReader(io.BytesIO(make_qr_png(url, foreground_color=qr_color))),
         (x_mm + pad_mm) * mm,
         (y_mm + pad_mm) * mm,
         size_mm * mm,
         size_mm * mm,
+        mask="auto",
     )
     c.save()
     overlay_buf.seek(0)

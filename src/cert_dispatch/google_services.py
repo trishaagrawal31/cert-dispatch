@@ -259,12 +259,15 @@ def load_settings(spreadsheet: gspread.Spreadsheet) -> dict[str, str]:
     settings["WORKFLOW_MODE"] = settings["WORKFLOW_MODE"].upper()
     settings["SOURCE_LOCATION"] = settings["SOURCE_LOCATION"].upper()
     settings["HUMAN_IN_THE_LOOP"] = settings["HUMAN_IN_THE_LOOP"].upper()
+    settings["QR_COLOR"] = settings["QR_COLOR"].upper()
     if settings["WORKFLOW_MODE"] not in {"MATCH_EXISTING", "GENERATE_TEMPLATE"}:
         raise ValueError("Settings.WORKFLOW_MODE must be MATCH_EXISTING or GENERATE_TEMPLATE.")
     if settings["SOURCE_LOCATION"] not in {"DRIVE", "LOCAL"}:
         raise ValueError("Settings.SOURCE_LOCATION must be DRIVE or LOCAL.")
     if settings["HUMAN_IN_THE_LOOP"] not in {"TRUE", "FALSE"}:
         raise ValueError("Settings.HUMAN_IN_THE_LOOP must be TRUE or FALSE.")
+    if settings["QR_COLOR"] not in {"WHITE", "BLACK"}:
+        raise ValueError("Settings.QR_COLOR must be WHITE or BLACK.")
     return settings
 
 
