@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence
 
 import psycopg
 
@@ -124,8 +124,15 @@ def _save_rows(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
         raise _archive_unavailable_error() from error
 
 
+def archive_student_rows(
+    headers: Sequence[str],
+    rows: Sequence[Sequence[str]],
+) -> None:
+    _save_rows(headers, rows)
+
+
 def archive_student_row(headers: Sequence[str], row: Sequence[str]) -> None:
-    _save_rows(headers, [row])
+    archive_student_rows(headers, [row])
 
 
 def _restore_row(row_data: dict[str, Any], headers: Sequence[str]) -> list[str]:
@@ -159,12 +166,14 @@ def sync_student_rows(
     worksheet: Any,
     rows: list[list[str]],
     indexes: dict[str, int],
+    sent_log_ids: Iterable[str] = (),
 ) -> list[list[str]]:
     """Assign stable IDs, restore missing rows, and snapshot the current Sheet."""
     record_id_index = indexes.get("record id")
     if record_id_index is None:
         raise ValueError("Students tab must have a Record ID column.")
     headers = rows[0]
+    sent_log_keys = {record_id.casefold() for record_id in sent_log_ids}
     archived_rows = _read_archived_rows()
     archived_by_id: dict[str, dict[str, Any]] = {}
     for record_id, row_data in archived_rows:
@@ -218,7 +227,7 @@ def sync_student_rows(
 
     pending_appends: list[list[str]] = []
     for record_id, row_data in archived_rows:
-        if record_id.casefold() in present_ids:
+        if record_id.casefold() in present_ids or record_id.casefold() in sent_log_keys:
             continue
         restored_row = _restore_row(row_data, headers)
         restored_row[record_id_index] = record_id

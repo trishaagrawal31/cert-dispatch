@@ -221,7 +221,7 @@ Send eligible staged certificates:
 cert-dispatch send
 ```
 
-The script lists the recipients and asks for the exact word `SEND`. It sends nothing unless this confirmation is entered and the status rule above is satisfied. If you created a Gmail draft for a row, `send` sends that draft (including edits you made in Gmail); otherwise it composes and sends the message directly. Certificates are attached as PDFs with a clean `{Student Name}_Certificate.pdf` filename. A successful send records `Sent` and a UTC timestamp. Failed sends are recorded as `Error` with the staged-file reference preserved in `Notes`; after fixing the issue, explicitly set the status back to `Approved` (HITL on) or `Ready to Send` (HITL off) before retrying with `send`.
+The script lists the recipients and asks for the exact word `SEND`. It sends nothing unless this confirmation is entered and the status rule above is satisfied. If you created a Gmail draft for a row, `send` sends that draft (including edits you made in Gmail); otherwise it composes and sends the message directly. Certificates are attached as PDFs with a clean `{Student Name}_Certificate.pdf` filename. A successful send is added to the `Sent Log` tab with its `Sent` status and UTC timestamp, then removed from `Students`. The app retains log entries; only change a logged row's `Status` to `Revoked` when revoking a certificate. Failed sends remain in `Students` as `Error` with the staged-file reference preserved in `Notes`; after fixing the issue, explicitly set the status back to `Approved` (HITL on) or `Ready to Send` (HITL off) before retrying with `send`.
 
 ## 7. Verifiable credentials
 
@@ -237,10 +237,10 @@ To publish the verification page:
    cert-dispatch publish-registry
    ```
 
-   The command reads the Students tab and writes `registry.json` into `VERIFY_SITE_DIR`. Only `Sent` and `Revoked` credentials are included; registry keys are SHA-256 hashes of IDs and public records contain only validity status, never recipient names, courses, issue dates, or contact details. The page confirms an ID but does not identify its holder.
+   The command reads the Students and Sent Log tabs and writes `registry.json` into `VERIFY_SITE_DIR`. Only `Sent` and `Revoked` credentials are included; registry keys are SHA-256 hashes of IDs and public records contain only validity status, never recipient names, courses, issue dates, or contact details. The page confirms an ID but does not identify its holder.
 4. Commit and push `index.html`, `airc-alternate.png`, and `registry.json` to the Pages repository. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, and select `main` / root. Run `publish-registry` and push the updated JSON after each send or revocation.
 
-New credential IDs have a 26-character random suffix (about 130 bits of entropy). Existing IDs are reused when restaging so that already-issued certificates remain valid; IDs created by earlier versions are not upgraded automatically. To revoke a credential, set its `Students` row `Status` to exactly `Revoked`, then run `cert-dispatch publish-registry` and push the updated registry. Revoked rows are not staged, drafted, or sent. The public site reveals only whether an ID is valid or revoked; verify the holder's identity separately.
+New credential IDs have a 26-character random suffix (about 130 bits of entropy). Existing IDs are reused when restaging so that already-issued certificates remain valid; IDs created by earlier versions are not upgraded automatically. To revoke a sent credential, change its `Sent Log` row `Status` to exactly `Revoked`, then run `cert-dispatch publish-registry` and push the updated registry. Revoked rows are not staged, drafted, or sent. Existing `Students` rows marked `Revoked` are transferred to `Sent Log` on the next command. The public site reveals only whether an ID is valid or revoked; verify the holder's identity separately. Existing rows already marked `Sent` when the Sent Log feature is added are left in `Students`; future successful sends go to `Sent Log`.
 
 ## Troubleshooting
 

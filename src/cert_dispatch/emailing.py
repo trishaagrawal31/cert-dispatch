@@ -18,6 +18,7 @@ from googleapiclient.http import MediaIoBaseDownload
 from .config import env_value
 from .google_services import (
     authenticate_gmail,
+    append_sent_log_row,
     load_settings,
     load_students,
     write_student_row,
@@ -249,7 +250,7 @@ def send_staged(services: Services) -> None:
 
     subject_template = settings["EMAIL_SUBJECT"]
     body_template = settings["EMAIL_BODY"]
-    for row_number, values in candidates:
+    for row_number, values in reversed(candidates):
         all_rows = worksheet.get_all_values()
         if row_number > len(all_rows):
             print(f"Skipping deleted student row {row_number}.")
@@ -317,6 +318,7 @@ def send_staged(services: Services) -> None:
             print(f"Failed for {student.email}: {type(error).__name__}: {error}")
             continue
 
+        note_data["sent_log_recorded"] = True
         write_student_row(
             worksheet,
             row_number,
@@ -325,8 +327,15 @@ def send_staged(services: Services) -> None:
             {
                 "Status": "Sent",
                 "Timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "Notes": json.dumps(note_data, ensure_ascii=False),
             },
         )
+        append_sent_log_row(
+            services.spreadsheet,
+            all_rows[0],
+            all_rows[row_number - 1],
+        )
+        worksheet.delete_rows(row_number)
         print(f"Sent certificate to {student.email}.")
 
 

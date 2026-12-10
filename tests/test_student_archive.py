@@ -39,6 +39,30 @@ class StudentArchiveTests(unittest.TestCase):
         )
         save_rows.assert_called_once_with(HEADERS, rows[1:])
 
+    def test_sent_log_record_is_not_restored_to_students(self) -> None:
+        rows = [HEADERS]
+        worksheet = Mock()
+        with (
+            patch.object(
+                student_archive,
+                "_read_archived_rows",
+                return_value=[
+                    (DELETED_ID, {"headers": HEADERS, "values": ["Sent Student", "Sent", DELETED_ID]}),
+                ],
+            ),
+            patch.object(student_archive, "_save_rows") as save_rows,
+        ):
+            result = student_archive.sync_student_rows(
+                worksheet,
+                rows,
+                INDEXES,
+                sent_log_ids={DELETED_ID},
+            )
+
+        self.assertEqual(result, [HEADERS])
+        worksheet.append_row.assert_not_called()
+        save_rows.assert_called_once_with(HEADERS, [])
+
     def test_restore_maps_custom_and_duplicate_headers_without_losing_columns(self) -> None:
         restored = student_archive._restore_row(
             {

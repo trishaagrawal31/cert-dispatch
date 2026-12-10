@@ -10,6 +10,7 @@ import gspread
 
 CREDENTIAL_HEADERS = ("Credential ID", "Verify URL")
 STUDENT_ARCHIVE_HEADERS = ("Record ID",)
+SENT_LOG_SHEET = "Sent Log"
 
 
 STUDENTS_HEADERS = (

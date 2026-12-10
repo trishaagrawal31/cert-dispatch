@@ -8,7 +8,13 @@ from .certificates import stage
 from .config import env_value, load_env, parse_args
 from .credentials import build_registry
 from .emailing import create_staged_drafts, send_staged
-from .google_services import authenticate, get_services, initialize_sheet, load_students
+from .google_services import (
+    authenticate,
+    get_services,
+    initialize_sheet,
+    load_sent_log_rows,
+    load_students,
+)
 from .models import Services
 
 
@@ -24,6 +30,20 @@ def publish_registry(services: Services) -> None:
         }
         for row in rows[1:]
     ]
+    sent_log_rows = load_sent_log_rows(services.spreadsheet)
+    sent_log_indexes = {
+        header.strip().casefold(): index
+        for index, header in enumerate(sent_log_rows[0])
+    }
+    registry_rows.extend(
+        {
+            field: row[sent_log_indexes[field.casefold()]].strip()
+            if sent_log_indexes[field.casefold()] < len(row)
+            else ""
+            for field in registry_fields
+        }
+        for row in sent_log_rows[1:]
+    )
     output_directory = Path(env_value("VERIFY_SITE_DIR") or "verify-site").expanduser()
     output_path = output_directory / "registry.json"
     count = build_registry(registry_rows, output_path)

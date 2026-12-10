@@ -22,6 +22,7 @@ from .models import (
     DEFAULT_SETTINGS,
     GMAIL_SCOPES,
     GOOGLE_SCOPES,
+    SENT_LOG_SHEET,
     SUPPORTED_CERTIFICATES,
     STUDENT_ARCHIVE_HEADERS,
     STUDENTS_HEADERS,
@@ -30,7 +31,7 @@ from .models import (
     Services,
     Student,
 )
-from .student_archive import archive_student_row, sync_student_rows
+from .student_archive import archive_student_row, archive_student_rows, sync_student_rows
 from .utils import clean_filename, preview
 
 
@@ -180,6 +181,94 @@ def _initialize_header(
         _set_sheet_values(worksheet, [existing_headers])
 
 
+def _sent_log_sheet(spreadsheet: gspread.Spreadsheet) -> gspread.Worksheet:
+    worksheet = _get_or_add_worksheet(
+        spreadsheet,
+        SENT_LOG_SHEET,
+        rows=1000,
+        cols=len(STUDENTS_HEADERS),
+    )
+    _initialize_header(worksheet, STUDENTS_HEADERS)
+    return worksheet
+
+
+def load_sent_log_rows(spreadsheet: gspread.Spreadsheet) -> list[list[str]]:
+    return _sent_log_sheet(spreadsheet).get_all_values()
+
+
+def append_sent_log_row(
+    spreadsheet: gspread.Spreadsheet,
+    source_headers: Sequence[str],
+    source_row: Sequence[str],
+) -> None:
+    worksheet = _sent_log_sheet(spreadsheet)
+    rows = worksheet.get_all_values()
+    source_indexes = {
+        header.strip().casefold(): index
+        for index, header in enumerate(source_headers)
+    }
+    log_indexes = {
+        header.strip().casefold(): index
+        for index, header in enumerate(rows[0])
+    }
+    if "record id" not in source_indexes or "record id" not in log_indexes:
+        raise ValueError("Students and Sent Log tabs must have a Record ID column.")
+    if "status" not in source_indexes or "status" not in log_indexes:
+        raise ValueError("Students and Sent Log tabs must have a Status column.")
+    record_id = (
+        source_row[source_indexes["record id"]]
+        if source_indexes["record id"] < len(source_row)
+        else ""
+    ).strip()
+    status = (
+        source_row[source_indexes["status"]]
+        if source_indexes["status"] < len(source_row)
+        else ""
+    ).strip()
+    if not record_id:
+        raise ValueError("Cannot log a sent certificate without a Record ID.")
+    if status not in {"Sent", "Revoked"}:
+        raise ValueError(f"Cannot add a certificate with Status {status!r} to Sent Log.")
+    existing_ids = {
+        row[log_indexes["record id"]].strip().casefold()
+        for row in rows[1:]
+        if log_indexes["record id"] < len(row)
+    }
+    if record_id.casefold() in existing_ids:
+        return
+
+    log_row = [
+        source_row[source_indexes[header.strip().casefold()]]
+        if header.strip().casefold() in source_indexes
+        and source_indexes[header.strip().casefold()] < len(source_row)
+        else ""
+        for header in rows[0]
+    ]
+    worksheet.append_row(log_row, value_input_option="RAW")
+
+
+def update_sent_log_status(
+    spreadsheet: gspread.Spreadsheet,
+    record_id: str,
+    status: str,
+) -> None:
+    if status != "Revoked":
+        raise ValueError("Sent Log status may only be changed to Revoked.")
+    worksheet = _sent_log_sheet(spreadsheet)
+    rows = worksheet.get_all_values()
+    indexes = {
+        header.strip().casefold(): index
+        for index, header in enumerate(rows[0])
+    }
+    if "record id" not in indexes or "status" not in indexes:
+        raise ValueError("Sent Log tab must have Record ID and Status columns.")
+    for row_number, row in enumerate(rows[1:], start=2):
+        if indexes["record id"] < len(row) and row[indexes["record id"]].strip() == record_id:
+            worksheet.update_cell(row_number, indexes["status"] + 1, status)
+            return
+    raise ValueError(f"Sent Log has no certificate with Record ID {record_id!r}.")
+
+
 def initialize_sheet(client: gspread.Client) -> gspread.Spreadsheet:
     sheet_id = env_value("GOOGLE_SHEET_ID")
     if not sheet_id:
@@ -198,6 +287,7 @@ def initialize_sheet(client: gspread.Client) -> gspread.Spreadsheet:
         cols=len(STUDENTS_HEADERS),
     )
     _initialize_header(students_sheet, STUDENTS_HEADERS)
+    _sent_log_sheet(spreadsheet)
 
     settings_sheet = _get_or_add_worksheet(spreadsheet, "Settings", rows=20, cols=2)
     settings_values = settings_sheet.get_all_values()
@@ -288,7 +378,71 @@ def load_students(
     if missing:
         raise ValueError(f"Students tab is missing columns: {', '.join(missing)}")
 
-    rows = sync_student_rows(worksheet, rows, indexes)
+    sent_log_rows = load_sent_log_rows(spreadsheet)
+    sent_log_indexes = {
+        header.strip().casefold(): index
+        for index, header in enumerate(sent_log_rows[0])
+    }
+    if "record id" not in sent_log_indexes:
+        raise ValueError("Sent Log tab must have a Record ID column.")
+    if "status" not in sent_log_indexes:
+        raise ValueError("Sent Log tab must have a Status column.")
+    logged_statuses: dict[str, str] = {}
+    for row_number, row in enumerate(sent_log_rows[1:], start=2):
+        if not any(value.strip() for value in row):
+            continue
+        record_id_index = sent_log_indexes["record id"]
+        status_index = sent_log_indexes["status"]
+        if record_id_index >= len(row) or not row[record_id_index].strip():
+            raise ValueError(f"Sent Log row {row_number} is missing a Record ID.")
+        if status_index >= len(row):
+            raise ValueError(f"Sent Log row {row_number} is missing a Status.")
+        record_id = row[record_id_index].strip()
+        status = row[status_index].strip()
+        if status not in {"Sent", "Revoked"}:
+            raise ValueError("Sent Log Status must be exactly Sent or Revoked.")
+        key = record_id.casefold()
+        if key in logged_statuses:
+            raise ValueError(f"Sent Log contains duplicate Record ID {record_id!r}.")
+        logged_statuses[key] = status
+    sent_log_ids = {
+        row[sent_log_indexes["record id"]].strip()
+        for row in sent_log_rows[1:]
+        if sent_log_indexes["record id"] < len(row)
+        and row[sent_log_indexes["record id"]].strip()
+    }
+    revoked_log_rows = [
+        row
+        for row in sent_log_rows[1:]
+        if sent_log_indexes["status"] < len(row)
+        and row[sent_log_indexes["status"]].strip() == "Revoked"
+    ]
+    if revoked_log_rows:
+        archive_student_rows(sent_log_rows[0], revoked_log_rows)
+    rows = _remove_logged_student_rows(worksheet, rows, indexes, sent_log_ids)
+    rows = sync_student_rows(worksheet, rows, indexes, sent_log_ids)
+
+    record_id_index = indexes["record id"]
+    status_index = indexes["status"]
+    notes_index = indexes["notes"]
+    for row in rows[1:]:
+        status = row[status_index].strip() if status_index < len(row) else ""
+        record_id = row[record_id_index].strip() if record_id_index < len(row) else ""
+        if status == "Revoked":
+            append_sent_log_row(spreadsheet, rows[0], row)
+            if logged_statuses.get(record_id.casefold()) != "Revoked":
+                update_sent_log_status(spreadsheet, record_id, "Revoked")
+            sent_log_ids.add(record_id)
+        elif status == "Sent" and notes_index < len(row):
+            try:
+                note_data = json.loads(row[notes_index])
+            except json.JSONDecodeError:
+                note_data = {}
+            if isinstance(note_data, dict) and note_data.get("sent_log_recorded") is True:
+                append_sent_log_row(spreadsheet, rows[0], row)
+                sent_log_ids.add(record_id)
+
+    rows = _remove_logged_student_rows(worksheet, rows, indexes, sent_log_ids)
     students: list[Student] = []
     for row_number, row in enumerate(rows[1:], start=2):
         values = {
@@ -304,6 +458,35 @@ def load_students(
         ):
             students.append(Student(row_number, values))
     return worksheet, rows, students, indexes
+
+
+def _remove_logged_student_rows(
+    worksheet: gspread.Worksheet,
+    rows: list[list[str]],
+    indexes: dict[str, int],
+    sent_log_ids: set[str],
+) -> list[list[str]]:
+    record_id_index = indexes["record id"]
+    sent_log_keys = {record_id.casefold() for record_id in sent_log_ids}
+    row_numbers = [
+        row_number
+        for row_number, row in enumerate(rows[1:], start=2)
+        if record_id_index < len(row)
+        and row[record_id_index].strip().casefold() in sent_log_keys
+    ]
+    if not row_numbers:
+        return rows
+    for row_number in reversed(row_numbers):
+        worksheet.delete_rows(row_number)
+    deleted = set(row_numbers)
+    return [
+        rows[0],
+        *(
+            row
+            for row_number, row in enumerate(rows[1:], start=2)
+            if row_number not in deleted
+        ),
+    ]
 
 
 def write_student_row(

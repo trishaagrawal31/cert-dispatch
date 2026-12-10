@@ -44,6 +44,10 @@ class PublishRegistryTests(unittest.TestCase):
         sent_row[indexes["timestamp"]] = "2026-12-10T10:00:00+00:00"
         sent_row[indexes["credential id"]] = "ARC-2026-7K3QX9"
         worksheet_rows = [list(STUDENTS_HEADERS), sent_row]
+        revoked_row = [""] * len(STUDENTS_HEADERS)
+        revoked_row[indexes["status"]] = "Revoked"
+        revoked_row[indexes["credential id"]] = "ARC-2026-REVOKED"
+        sent_log_rows = [list(STUDENTS_HEADERS), revoked_row]
         services = Services(spreadsheet=Mock(), drive=Mock())
 
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -53,8 +57,12 @@ class PublishRegistryTests(unittest.TestCase):
                     "cert_dispatch.cli.load_students",
                     return_value=(Mock(), worksheet_rows, [], indexes),
                 ),
+                patch(
+                    "cert_dispatch.cli.load_sent_log_rows",
+                    return_value=sent_log_rows,
+                ),
                 patch("cert_dispatch.cli.env_value", return_value=temporary_directory),
-                patch("cert_dispatch.cli.build_registry", return_value=1) as build,
+                patch("cert_dispatch.cli.build_registry", return_value=2) as build,
                 redirect_stdout(output),
             ):
                 publish_registry(services)
@@ -64,11 +72,15 @@ class PublishRegistryTests(unittest.TestCase):
                     {
                         "Status": "Sent",
                         "Credential ID": "ARC-2026-7K3QX9",
-                    }
+                    },
+                    {
+                        "Status": "Revoked",
+                        "Credential ID": "ARC-2026-REVOKED",
+                    },
                 ],
                 Path(temporary_directory) / "registry.json",
             )
-            self.assertIn("Wrote 1 issued credentials", output.getvalue())
+            self.assertIn("Wrote 2 issued credentials", output.getvalue())
 
 
 if __name__ == "__main__":
