@@ -42,6 +42,7 @@ src/
     utils.py            Shared helpers
 verify-site/
   index.html            Public credential verification page
+  airc-alternate.png    AIRC alternate logo used by the page
 tests/                  Automated unit tests
 pyproject.toml          Package metadata and CLI entry point
 requirements.txt        Runtime dependencies
@@ -227,7 +228,7 @@ With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID,
 
 To publish the verification page:
 
-1. Create a public GitHub repository for the verification site. Use the supplied `verify-site/index.html` as its `index.html`, and set the `Settings` value `VERIFY_BASE_URL` to the site's published URL (for example, `https://your-user.github.io/airc-verify`).
+1. Create a public GitHub repository for the verification site. Copy `verify-site/index.html` and `verify-site/airc-alternate.png` into its root, and set the `Settings` value `VERIFY_BASE_URL` to the site's published URL (for example, `https://your-user.github.io/airc-verify`).
 2. Set `VERIFY_SITE_DIR` in `.env` to the local checkout of that repository. The default is `verify-site` in this project.
 3. After sending certificates, run:
 
@@ -236,7 +237,7 @@ To publish the verification page:
    ```
 
    The command reads the Students tab and writes `registry.json` into `VERIFY_SITE_DIR`. Only `Sent` and `Revoked` credentials are included; registry keys are SHA-256 hashes of IDs and public records contain only validity status, never recipient names, courses, issue dates, or contact details. The page confirms an ID but does not identify its holder.
-4. Commit and push `index.html` and `registry.json` to the Pages repository. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, and select `main` / root. Run `publish-registry` and push the updated JSON after each send or revocation.
+4. Commit and push `index.html`, `airc-alternate.png`, and `registry.json` to the Pages repository. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, and select `main` / root. Run `publish-registry` and push the updated JSON after each send or revocation.
 
 New credential IDs have a 26-character random suffix (about 130 bits of entropy). Existing IDs are reused when restaging so that already-issued certificates remain valid; IDs created by earlier versions are not upgraded automatically. To revoke a credential, set its `Students` row `Status` to exactly `Revoked`, then run `cert-dispatch publish-registry` and push the updated registry. Revoked rows are not staged, drafted, or sent. The public site reveals only whether an ID is valid or revoked; verify the holder's identity separately.
 

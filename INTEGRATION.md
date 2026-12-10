@@ -96,9 +96,9 @@ Only `Sent` and `Revoked` rows are published, so a QR scans as valid only after 
 
 ## 5. Host the verification page free on GitHub Pages
 
-1. Create a public repo (e.g. `airc-verify`) and copy `verify-site/index.html` into it.
+1. Create a public repo (e.g. `airc-verify`) and copy `verify-site/index.html` and `verify-site/airc-alternate.png` into it.
 2. Set `VERIFY_SITE_DIR` in `.env` to that repo's local folder, then run `cert-dispatch publish-registry`.
-3. Commit and push. In the repo, go to **Settings → Pages**, choose **Deploy from branch → main / root**.
+3. Commit and push the page, logo image, and generated `registry.json`. In the repo, go to **Settings → Pages**, choose **Deploy from branch → main / root**.
 4. Put the resulting URL in `VERIFY_BASE_URL`. You can also point a subdomain like `verify.airc.edu` at it for free.
 
 ## Privacy, by design
