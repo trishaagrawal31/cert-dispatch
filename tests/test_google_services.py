@@ -29,6 +29,7 @@ class GoogleServiceTests(unittest.TestCase):
         updated_headers = existing_headers[:8] + [
             "Credential ID",
             "Verify URL",
+            "Record ID",
             "Custom Column",
         ]
         worksheet.get_all_values.side_effect = [
@@ -41,12 +42,44 @@ class GoogleServiceTests(unittest.TestCase):
         _initialize_header(worksheet, STUDENTS_HEADERS)
 
         worksheet.insert_cols.assert_called_once_with(
-            [[""], [""]],
+            [[""], [""], [""]],
             col=9,
             inherit_from_before=False,
         )
         worksheet.update.assert_called_once_with(
             [updated_headers],
+            "A1",
+            value_input_option="RAW",
+        )
+
+    def test_record_id_is_added_after_credentials_before_custom_columns(self) -> None:
+        existing_headers = [
+            "Student Name",
+            "Email",
+            "Course",
+            "Status",
+            "Matched File",
+            "Match Score",
+            "Timestamp",
+            "Notes",
+            "Credential ID",
+            "Verify URL",
+            "Custom Column",
+        ]
+        worksheet = Mock()
+        worksheet.get_all_values.return_value = [existing_headers]
+        worksheet.col_count = 26
+        expected_headers = existing_headers[:-1] + ["Record ID", "Custom Column"]
+
+        _initialize_header(worksheet, STUDENTS_HEADERS)
+
+        worksheet.insert_cols.assert_called_once_with(
+            [[""]],
+            col=11,
+            inherit_from_before=False,
+        )
+        worksheet.update.assert_called_once_with(
+            [expected_headers],
             "A1",
             value_input_option="RAW",
         )
@@ -93,7 +126,11 @@ class GoogleServiceTests(unittest.TestCase):
         spreadsheet = Mock()
         spreadsheet.worksheet.return_value = worksheet
 
-        _, _, students, _ = load_students(spreadsheet)
+        with patch(
+            "cert_dispatch.google_services.sync_student_rows",
+            side_effect=lambda _ws, rows, _i: rows,
+        ):
+            _, _, students, _ = load_students(spreadsheet)
 
         self.assertEqual(
             [student.name for student in students],

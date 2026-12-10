@@ -40,6 +40,11 @@ def _student(row_values: list[str]) -> Student:
 
 
 class CredentialStagingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        archive_patcher = patch("cert_dispatch.google_services.archive_student_row")
+        archive_patcher.start()
+        self.addCleanup(archive_patcher.stop)
+
     def test_generated_pdf_is_stamped_before_archive_and_reuses_existing_id(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

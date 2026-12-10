@@ -23,12 +23,14 @@ from .models import (
     GMAIL_SCOPES,
     GOOGLE_SCOPES,
     SUPPORTED_CERTIFICATES,
+    STUDENT_ARCHIVE_HEADERS,
     STUDENTS_HEADERS,
     UNMATCHED_HEADERS,
     CertificateFile,
     Services,
     Student,
 )
+from .student_archive import archive_student_row, sync_student_rows
 from .utils import clean_filename, preview
 
 
@@ -143,16 +145,15 @@ def _initialize_header(
     if not missing:
         return
 
-    credential_headers = [
-        header for header in missing
-        if header.casefold() in {item.casefold() for item in CREDENTIAL_HEADERS}
-    ]
-    other_missing = [header for header in missing if header not in credential_headers]
+    managed_headers = (*CREDENTIAL_HEADERS, *STUDENT_ARCHIVE_HEADERS)
+    managed_names = {header.casefold() for header in managed_headers}
+    managed_missing = [header for header in missing if header.casefold() in managed_names]
+    other_missing = [header for header in missing if header.casefold() not in managed_names]
     if other_missing:
         existing_headers.extend(other_missing)
         _set_sheet_values(worksheet, [existing_headers])
 
-    if credential_headers:
+    if managed_missing:
         notes_index = next(
             (
                 index
@@ -162,16 +163,20 @@ def _initialize_header(
             None,
         )
         if notes_index is None:
-            existing_headers.extend(credential_headers)
+            existing_headers.extend(managed_missing)
         else:
-            # Insert before custom columns after Notes without changing their order.
-            insert_index = notes_index + 1
+            existing_managed_indexes = [
+                index
+                for index, header in enumerate(existing_headers)
+                if header.strip().casefold() in managed_names
+            ]
+            insert_index = max([notes_index, *existing_managed_indexes]) + 1
             worksheet.insert_cols(
-                [[""] for _ in credential_headers],
+                [[""] for _ in managed_missing],
                 col=insert_index + 1,
                 inherit_from_before=insert_index + 1 > worksheet.col_count,
             )
-            existing_headers[insert_index:insert_index] = credential_headers
+            existing_headers[insert_index:insert_index] = managed_missing
         _set_sheet_values(worksheet, [existing_headers])
 
 
@@ -280,6 +285,7 @@ def load_students(
     if missing:
         raise ValueError(f"Students tab is missing columns: {', '.join(missing)}")
 
+    rows = sync_student_rows(worksheet, rows, indexes)
     students: list[Student] = []
     for row_number, row in enumerate(rows[1:], start=2):
         values = {
@@ -311,6 +317,7 @@ def write_student_row(
         row[indexes[column.casefold()]] = value
     worksheet.update([row], f"A{row_number}", value_input_option="RAW")
     original_rows[row_number - 1] = row
+    archive_student_row(original_rows[0], row)
 
 
 def _drive_file_list(drive: Any, folder_id: str) -> Iterator[dict[str, Any]]:

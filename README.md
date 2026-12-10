@@ -35,6 +35,7 @@ src/
     google_services.py  Google authentication, Sheets, and Drive
     canva.py            Canva OAuth and Autofill integration
     credentials.py      Credential IDs, QR stamping, and registry generation
+    student_archive.py Neon-backed Students row recovery
     cli.py              Command dispatch
     config.py           CLI arguments and local configuration
     models.py           Shared data structures and defaults
@@ -98,7 +99,7 @@ The script opens that existing blank Sheet and creates/populates the `Students`,
 The `Students` tab has these columns:
 
 ```text
-Student Name | Email | Course | Status | Matched File | Match Score | Timestamp | Notes | Credential ID | Verify URL
+Student Name | Email | Course | Status | Matched File | Match Score | Timestamp | Notes | Credential ID | Verify URL | Record ID
 ```
 
 Add a row per student. To stage a student, leave `Status` blank or set it to `Pending`. The `Settings` tab controls the workflow:
@@ -122,6 +123,29 @@ Add a row per student. To stage a student, leave `Status` blank or set it to `Pe
 
 Email subject and body support `{{Student Name}}` and `{{Course}}`.
 The signature name is bold and orange at 14 px, the title is bold, and the signature sits directly below the email closing without an extra blank line. The optional inline logo appears below it. Keep the name and title out of `EMAIL_BODY` to avoid showing them twice.
+
+## Neon row recovery
+
+The Students tab is automatically backed up to a Neon PostgreSQL database before
+`stage`, `draft`, `send`, and `publish-registry` process its rows. Create a Neon
+project, copy its PostgreSQL connection string into `DATABASE_URL` in your local
+`.env`, then run `cert-dispatch init` if you have not already. The app creates
+its archive table automatically. `init` itself does not require a database.
+
+Each student row has a stable `Record ID`. The archive keeps a full row snapshot,
+including custom columns, and automatically appends rows that exist in the
+archive but have been deleted from the Sheet. It also fills missing IDs on
+existing rows. If Neon cannot be reached, row-processing commands stop instead
+of proceeding without recovery. Duplicate or malformed IDs also stop processing
+so the archive cannot silently merge different students. Rows deleted before
+the first successful archive cannot be recovered by this feature; use Google
+Sheets version history for those.
+
+The archive contains personal information from the entire row, including names,
+email addresses, notes, and custom columns. Restrict access to the Neon project
+and keep `DATABASE_URL` private. Restored rows retain their exact prior status:
+an `Approved` row may again be eligible for drafting or sending, but the normal
+send safeguards remain in effect, including the typed `SEND` confirmation.
 
 ## 4. Configure certificate sources
 

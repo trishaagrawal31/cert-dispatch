@@ -13,3 +13,4 @@ docx2pdf
 Pillow
 qrcode[pil]>=7.4
 reportlab>=4.0
+psycopg[binary]>=3.2

@@ -9,6 +9,7 @@ import gspread
 
 
 CREDENTIAL_HEADERS = ("Credential ID", "Verify URL")
+STUDENT_ARCHIVE_HEADERS = ("Record ID",)
 
 
 STUDENTS_HEADERS = (
@@ -21,6 +22,7 @@ STUDENTS_HEADERS = (
     "Timestamp",
     "Notes",
     *CREDENTIAL_HEADERS,
+    *STUDENT_ARCHIVE_HEADERS,
 )
 
 
