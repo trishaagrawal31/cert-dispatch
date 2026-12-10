@@ -225,7 +225,7 @@ The script lists the recipients and asks for the exact word `SEND`. It sends not
 
 ## 7. Verifiable credentials
 
-With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID, stores it with its verification URL in the student row, and adds a locally generated QR code to the PDF. QR backgrounds are transparent; `QR_COLOR` defaults to white for dark designs, and can be set to black for light designs. The QR uses separated square modules with standard finder patterns to keep the look compact while preserving scan reliability. Canva designs can use the optional `QR_CODE` image field for native placement; otherwise the QR is stamped onto the exported PDF. Local Office templates can include `{{Credential ID}}`.
+With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID, stores it with its verification URL in the student row, and adds a locally generated QR code to the PDF. QR backgrounds are transparent; `QR_COLOR` defaults to white for dark designs, and can be set to black for light designs. The QR uses solid square modules for a clean, scannable appearance. Canva designs can use the optional `QR_CODE` image field for native placement; otherwise the QR is stamped onto the exported PDF. Local Office templates can include `{{Credential ID}}`.
 
 To publish the verification page:
 
