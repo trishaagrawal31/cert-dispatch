@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from PIL import Image
 from pypdf import PdfReader
+import qrcode
 from reportlab.pdfgen import canvas
 
 from cert_dispatch.credentials import (
@@ -65,6 +66,42 @@ class CredentialUtilityTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "must be WHITE or BLACK"):
             make_qr_png("https://verify.example/id", foreground_color="blue")
+
+    def test_qr_uses_separated_modules_and_preserves_square_finder_patterns(self) -> None:
+        data = "https://verify.example/id"
+        image = Image.open(io.BytesIO(make_qr_png(data))).convert("RGBA")
+        qr = qrcode.QRCode(
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=12,
+            border=4,
+        )
+        qr.add_data(data)
+        qr.make(fit=True)
+        modules = qr.get_matrix()
+        border = 4
+        finder_starts = (
+            (border, border),
+            (border, len(modules) - border - 7),
+            (len(modules) - border - 7, border),
+        )
+
+        data_module = next(
+            (row_index, column_index)
+            for row_index, row in enumerate(modules)
+            for column_index, module in enumerate(row)
+            if module
+            and not any(
+                start_row <= row_index < start_row + 7
+                and start_column <= column_index < start_column + 7
+                for start_row, start_column in finder_starts
+            )
+        )
+        row_index, column_index = data_module
+        left, top = column_index * 12, row_index * 12
+
+        self.assertEqual(image.getpixel((left, top))[3], 0)
+        self.assertEqual(image.getpixel((left + 6, top + 6)), (255, 255, 255, 255))
+        self.assertEqual(image.getpixel((border * 12, border * 12))[3], 255)
 
     def test_stamp_pdf_preserves_page_count_and_dimensions(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

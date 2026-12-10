@@ -63,6 +63,12 @@ def make_qr_png(
     qr.add_data(data)
     qr.make(fit=True)
     modules = qr.get_matrix()
+    border = 4
+    finder_starts = (
+        (border, border),
+        (border, len(modules) - border - 7),
+        (len(modules) - border - 7, border),
+    )
     img = Image.new(
         "RGBA",
         (len(modules[0]) * box_size, len(modules) * box_size),
@@ -74,8 +80,19 @@ def make_qr_png(
             if module:
                 left = column_index * box_size
                 top = row_index * box_size
+                in_finder = any(
+                    start_row <= row_index < start_row + 7
+                    and start_column <= column_index < start_column + 7
+                    for start_row, start_column in finder_starts
+                )
+                inset = 0 if in_finder else max(1, box_size // 12)
                 draw.rectangle(
-                    (left, top, left + box_size - 1, top + box_size - 1),
+                    (
+                        left + inset,
+                        top + inset,
+                        left + box_size - inset - 1,
+                        top + box_size - inset - 1,
+                    ),
                     fill=colors[color_name],
                 )
     buf = io.BytesIO()
