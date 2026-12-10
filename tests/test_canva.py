@@ -8,7 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-from cert_dispatch.canva import CanvaClient
+from cert_dispatch.canva import CANVA_SCOPES, CanvaClient
 
 
 class CanvaExportTests(unittest.TestCase):
@@ -22,6 +22,10 @@ class CanvaExportTests(unittest.TestCase):
             "access_token": "access-token",
             "expires_at": time.time() + 3600,
         }
+
+    def test_asset_upload_and_poll_scopes_are_requested(self) -> None:
+        self.assertIn("asset:read", CANVA_SCOPES)
+        self.assertIn("asset:write", CANVA_SCOPES)
 
     def test_autofills_design_downloads_pdf_and_uses_expected_fields(self) -> None:
         api_responses = [

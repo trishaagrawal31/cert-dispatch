@@ -23,6 +23,7 @@ CANVA_SCOPES = (
     "design:content:read",
     "design:content:write",
     "design:meta:read",
+    "asset:read",
     "asset:write",
 )
 DEFAULT_REDIRECT_URI = "http://127.0.0.1:8765/callback"
