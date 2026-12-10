@@ -22,18 +22,15 @@ from reportlab.pdfgen import canvas
 
 # Crockford base32 without I, L, O, U: easy to read aloud and type, no 0/O mix-ups.
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+_SUFFIX_LENGTH = 26
 
 
-def new_credential_id(prefix: str, existing: Iterable[str], length: int = 6) -> str:
-    """Return a unique, non-sequential ID such as ARC-2026-7K3QX9.
-
-    Random (not sequential) so nobody can walk the registry by guessing
-    ARC-2026-0001, 0002, ... and harvest student names.
-    """
+def new_credential_id(prefix: str, existing: Iterable[str]) -> str:
+    """Return a unique ID with 130 random bits, such as ARC-2026-<26 chars>."""
     taken = {e.strip().upper() for e in existing if e}
     year = datetime.now(timezone.utc).year
     while True:
-        suffix = "".join(secrets.choice(_ALPHABET) for _ in range(length))
+        suffix = "".join(secrets.choice(_ALPHABET) for _ in range(_SUFFIX_LENGTH))
         cid = f"{prefix.strip().upper()}-{year}-{suffix}"
         if cid not in taken:
             return cid
@@ -114,9 +111,9 @@ def build_registry(rows: Iterable[Mapping[str, str]], out_path: Path) -> int:
     """Write registry.json for the verification page; return how many records.
 
     Keys are SHA-256 hashes of the credential IDs, so the public file can't be
-    browsed as a list of students: a record is only readable by someone who
-    already holds that certificate's ID. Only rows with Status 'Sent' or
-    'Revoked' are published, so a certificate verifies only once issued.
+    browsed as a list of students. Public records contain only validity status,
+    not names, courses, issue dates, or contact details. Only rows with Status
+    'Sent' or 'Revoked' are published.
     """
     records: dict[str, dict[str, str]] = {}
     for r in rows:
@@ -124,12 +121,7 @@ def build_registry(rows: Iterable[Mapping[str, str]], out_path: Path) -> int:
         status = (r.get("Status") or "").strip()
         if not cid or status not in {"Sent", "Revoked"}:
             continue
-        records[_key(cid)] = {
-            "name": (r.get("Student Name") or "").strip(),
-            "course": (r.get("Course") or "").strip(),
-            "issued": (r.get("Timestamp") or "")[:10],
-            "status": "revoked" if status == "Revoked" else "valid",
-        }
+        records[_key(cid)] = {"status": "revoked" if status == "Revoked" else "valid"}
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(
         json.dumps(

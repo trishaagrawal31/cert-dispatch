@@ -27,9 +27,6 @@
   #result { margin-top:32px; border-top:1px solid var(--line); padding-top:28px; min-height:20px; }
   .status { display:flex; align-items:center; gap:10px; font-size:18px; font-weight:500; }
   .ok { color:var(--accent); } .warn { color:var(--bad); }
-  .name { font-size:34px; font-weight:400; letter-spacing:-.01em; margin:16px 0 4px; }
-  dl { display:grid; grid-template-columns:auto 1fr; gap:6px 20px; margin:20px 0 0; font-size:15px; }
-  dt { color:var(--muted); } dd { margin:0; }
 </style>
 </head>
 <body>
@@ -39,10 +36,10 @@
     AI &amp; Robotics Center
   </div>
   <h1>Certificate check</h1>
-  <p class="sub serif">Confirm a credential issued by the Center.</p>
+  <p class="sub serif">Verify a credential without displaying holder details.</p>
   <form id="f">
     <label for="cid">Credential ID, as printed on the certificate</label>
-    <input id="cid" autocomplete="off" spellcheck="false" placeholder="ARC-2026-XXXXXX">
+    <input id="cid" autocomplete="off" spellcheck="false" placeholder="ARC-2026-26-CHARACTER-ID">
     <button type="submit">Check</button>
   </form>
   <section id="result" aria-live="polite"></section>
@@ -80,14 +77,8 @@ async function check(raw) {
   }
   const revoked = rec.status === 'revoked';
   out.innerHTML = `
-    <p class="status ${revoked ? 'warn' : 'ok'}">${revoked ? 'This certificate has been revoked' : '✓ Verified certificate'}</p>
-    <div class="name">${esc(rec.name)}</div>
-    <p class="serif sub" style="margin:0">Certificate of Participation</p>
-    <dl>
-      ${rec.course ? `<dt>Workshop</dt><dd>${esc(rec.course)}</dd>` : ''}
-      ${rec.issued ? `<dt>Issued</dt><dd>${esc(rec.issued)}</dd>` : ''}
-      <dt>Credential ID</dt><dd>${esc(id)}</dd>
-    </dl>`;
+    <p class="status ${revoked ? 'warn' : 'ok'}">${revoked ? 'This credential has been revoked' : '✓ Valid credential'}</p>
+    <p style="color:var(--muted)">${revoked ? 'This credential is no longer valid.' : 'The ID matches an issued credential. Confirm the holder’s identity separately.'}</p>`;
 }
 
 $('f').addEventListener('submit', (e) => {

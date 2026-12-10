@@ -235,10 +235,10 @@ To publish the verification page:
    cert-dispatch publish-registry
    ```
 
-   The command reads the Students tab and writes `registry.json` into `VERIFY_SITE_DIR`. Only `Sent` and `Revoked` credentials are included; registry keys are SHA-256 hashes of IDs and the public record contains the recipient name, course, and issue date, not email.
+   The command reads the Students tab and writes `registry.json` into `VERIFY_SITE_DIR`. Only `Sent` and `Revoked` credentials are included; registry keys are SHA-256 hashes of IDs and public records contain only validity status, never recipient names, courses, issue dates, or contact details. The page confirms an ID but does not identify its holder.
 4. Commit and push `index.html` and `registry.json` to the Pages repository. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, and select `main` / root. Run `publish-registry` and push the updated JSON after each send or revocation.
 
-To revoke a credential, set its `Students` row `Status` to exactly `Revoked`, then run `cert-dispatch publish-registry` and push the updated registry. Revoked rows are not staged, drafted, or sent. Confirm that publishing recipient names and courses on a public site is permitted by your institution's privacy requirements.
+New credential IDs have a 26-character random suffix (about 130 bits of entropy). Existing IDs are reused when restaging so that already-issued certificates remain valid; IDs created by earlier versions are not upgraded automatically. To revoke a credential, set its `Students` row `Status` to exactly `Revoked`, then run `cert-dispatch publish-registry` and push the updated registry. Revoked rows are not staged, drafted, or sent. The public site reveals only whether an ID is valid or revoked; verify the holder's identity separately.
 
 ## Troubleshooting
 

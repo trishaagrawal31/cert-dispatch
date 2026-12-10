@@ -16,12 +16,12 @@ class CredentialUtilityTests(unittest.TestCase):
     def test_credential_ids_match_format_and_avoid_existing_ids(self) -> None:
         with patch(
             "cert_dispatch.credentials.secrets.choice",
-            side_effect=["A"] * 12 + ["B"] * 6,
+            side_effect=["A"] * 52 + ["B"] * 26,
         ):
             first = new_credential_id("arc", [])
             second = new_credential_id("ARC", [first.lower()])
 
-        pattern = r"^ARC-\d{4}-[0-9A-HJKMNP-TV-Z]{6}$"
+        pattern = r"^ARC-\d{4}-[0-9A-HJKMNP-TV-Z]{26}$"
         self.assertRegex(first, pattern)
         self.assertRegex(second, pattern)
         self.assertNotEqual(first, second)
@@ -97,8 +97,13 @@ class CredentialUtilityTests(unittest.TestCase):
         self.assertEqual(set(records), {sent_key, revoked_key})
         self.assertEqual(records[sent_key]["status"], "valid")
         self.assertEqual(records[revoked_key]["status"], "revoked")
+        self.assertEqual(set(records[sent_key]), {"status"})
+        self.assertEqual(set(records[revoked_key]), {"status"})
         self.assertNotIn("ARC-2026-SENT01", contents)
         self.assertNotIn("sent@example.com", contents)
+        self.assertNotIn("Sent Student", contents)
+        self.assertNotIn('"course"', contents)
+        self.assertNotIn('"issued"', contents)
         self.assertNotIn("Pending Student", contents)
 
 

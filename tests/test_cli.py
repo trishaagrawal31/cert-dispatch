@@ -62,10 +62,7 @@ class PublishRegistryTests(unittest.TestCase):
             build.assert_called_once_with(
                 [
                     {
-                        "Student Name": "Sent Student",
-                        "Course": "Robotics",
                         "Status": "Sent",
-                        "Timestamp": "2026-12-10T10:00:00+00:00",
                         "Credential ID": "ARC-2026-7K3QX9",
                     }
                 ],

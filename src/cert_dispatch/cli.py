@@ -14,7 +14,7 @@ from .models import Services
 
 def publish_registry(services: Services) -> None:
     _, rows, _, indexes = load_students(services.spreadsheet)
-    registry_fields = ("Student Name", "Course", "Status", "Timestamp", "Credential ID")
+    registry_fields = ("Status", "Credential ID")
     registry_rows = [
         {
             field: row[indexes[field.casefold()]].strip()
