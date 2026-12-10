@@ -136,7 +136,7 @@ class CanvaExportTests(unittest.TestCase):
                         "job": {
                             "id": "upload-job",
                             "status": "success",
-                            "result": {"asset": {"id": "asset-id"}},
+                            "asset": {"id": "asset-id"},
                         }
                     },
                 ],

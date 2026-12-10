@@ -311,8 +311,7 @@ class CanvaClient:
                 raise RuntimeError("Canva image asset upload response did not contain a job.")
             status = job.get("status")
             if status == "success":
-                result = job.get("result")
-                asset = result.get("asset") if isinstance(result, dict) else None
+                asset = job.get("asset")
                 asset_id = asset.get("id") if isinstance(asset, dict) else None
                 if not asset_id:
                     raise RuntimeError(
