@@ -18,6 +18,7 @@ from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 
 from .config import env_value
 from .models import (
+    CREDENTIAL_HEADERS,
     DEFAULT_SETTINGS,
     GMAIL_SCOPES,
     GOOGLE_SCOPES,
@@ -139,8 +140,39 @@ def _initialize_header(
 
     present = {header.strip().casefold() for header in existing_headers}
     missing = [header for header in required_headers if header.casefold() not in present]
-    if missing:
-        _set_sheet_values(worksheet, [existing_headers + missing])
+    if not missing:
+        return
+
+    credential_headers = [
+        header for header in missing
+        if header.casefold() in {item.casefold() for item in CREDENTIAL_HEADERS}
+    ]
+    other_missing = [header for header in missing if header not in credential_headers]
+    if other_missing:
+        existing_headers.extend(other_missing)
+        _set_sheet_values(worksheet, [existing_headers])
+
+    if credential_headers:
+        notes_index = next(
+            (
+                index
+                for index, header in enumerate(existing_headers)
+                if header.strip().casefold() == "notes"
+            ),
+            None,
+        )
+        if notes_index is None:
+            existing_headers.extend(credential_headers)
+        else:
+            # Insert before custom columns after Notes without changing their order.
+            insert_index = notes_index + 1
+            worksheet.insert_cols(
+                [[""] for _ in credential_headers],
+                col=insert_index + 1,
+                inherit_from_before=insert_index + 1 > worksheet.col_count,
+            )
+            existing_headers[insert_index:insert_index] = credential_headers
+        _set_sheet_values(worksheet, [existing_headers])
 
 
 def initialize_sheet(client: gspread.Client) -> gspread.Spreadsheet:

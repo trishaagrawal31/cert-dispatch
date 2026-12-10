@@ -34,18 +34,22 @@ src/
     emailing.py         Gmail messages, drafts, and sending
     google_services.py  Google authentication, Sheets, and Drive
     canva.py            Canva OAuth and Autofill integration
+    credentials.py      Credential IDs, QR stamping, and registry generation
     cli.py              Command dispatch
     config.py           CLI arguments and local configuration
     models.py           Shared data structures and defaults
     utils.py            Shared helpers
+verify-site/
+  index.html            Public credential verification page
 tests/                  Automated unit tests
 pyproject.toml          Package metadata and CLI entry point
 requirements.txt        Runtime dependencies
 ```
 
-After installing the project, use concise commands such as `cert-dispatch draft` and
-`cert-dispatch stage`. You can also use `python -m cert_dispatch draft`. The legacy
-`--draft` and `--stage` forms remain supported.
+After installing the project, use concise commands such as `cert-dispatch draft`,
+`cert-dispatch stage`, and `cert-dispatch publish-registry`. You can also use
+`python -m cert_dispatch draft`. The legacy `--draft`, `--stage`, and
+`--publish-registry` forms remain supported.
 
 Run the test suite from the project directory:
 
@@ -94,7 +98,7 @@ The script opens that existing blank Sheet and creates/populates the `Students`,
 The `Students` tab has these columns:
 
 ```text
-Student Name | Email | Course | Status | Matched File | Match Score | Timestamp | Notes
+Student Name | Email | Course | Status | Matched File | Match Score | Timestamp | Notes | Credential ID | Verify URL
 ```
 
 Add a row per student. To stage a student, leave `Status` blank or set it to `Pending`. The `Settings` tab controls the workflow:
@@ -109,6 +113,12 @@ Add a row per student. To stage a student, leave `Status` blank or set it to `Pe
 | `EMAIL_SIGNATURE_NAME` | `Trisha Agrawal` | Name shown in the styled signature |
 | `EMAIL_SIGNATURE_TITLE` | `Vice President, AI and Robotics Center` | Role shown below the name |
 | `EMAIL_CC` | Blank | Optional comma-separated CC addresses included on every email |
+| `CREDENTIALS_ENABLED` | `TRUE` | `TRUE`, `FALSE` |
+| `CREDENTIAL_PREFIX` | `ARC` | Prefix for generated credential IDs |
+| `VERIFY_BASE_URL` | `https://<your-github-user>.github.io/airc-verify` | Public verification site URL |
+| `QR_X_MM` | `221.5` | QR tile left edge in mm from page bottom-left |
+| `QR_Y_MM` | `20.5` | QR tile bottom edge in mm from page bottom-left |
+| `QR_SIZE_MM` | `17` | QR image size in mm |
 
 Email subject and body support `{{Student Name}}` and `{{Course}}`.
 The signature name is bold and orange at 14 px, the title is bold, and the signature sits directly below the email closing without an extra blank line. The optional inline logo appears below it. Keep the name and title out of `EMAIL_BODY` to avoid showing them twice.
@@ -135,15 +145,15 @@ Set `WORKFLOW_MODE` to `GENERATE_TEMPLATE`.
 
 #### Canva setup
 
-1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add one text data field named exactly `STUDENT_NAME` to the text element where the student's name should appear. Do not add a `COURSE` field if the certificate should not include a course.
-2. Enable multi-factor authentication on your Canva account. In the [Canva Developer Portal](https://www.canva.com/developers/), create a Canva REST API app for Canva for your platform using user OAuth (not a service app). For an individual Canva Pro account, use a public app; private apps require an Enterprise team. Enable these scopes: `design:content:read`, `design:content:write`, and `design:meta:read`.
+1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add one text data field named exactly `STUDENT_NAME` to the text element where the student's name should appear. For native QR placement, also add an image field named `QR_CODE` and connect it to the QR image element. You may add a text field named `CREDENTIAL_ID` to print the ID. If `QR_CODE` is absent, the app stamps the QR onto the exported PDF locally. Do not add a `COURSE` field if the certificate should not include a course.
+2. Enable multi-factor authentication on your Canva account. In the [Canva Developer Portal](https://www.canva.com/developers/), create a Canva REST API app for Canva for your platform using user OAuth (not a service app). For an individual Canva Pro account, use a public app; private apps require an Enterprise team. Enable these scopes: `design:content:read`, `design:content:write`, `design:meta:read`, and `asset:write`.
 3. Add this redirect URL to the app's OAuth settings: `http://127.0.0.1:8765/callback`.
 4. Put the app's client ID and client secret in `.env` as `CANVA_CLIENT_ID` and `CANVA_CLIENT_SECRET`. Set `CANVA_REDIRECT_URI` to the same redirect URL. Copy the design ID from the Canva design URL into `CANVA_DESIGN_ID`.
 5. Set `DRIVE_ARCHIVE_FOLDER_ID` to a folder inside a Shared Drive and add the Google service account as a **Contributor** or higher. Service accounts have no storage quota for uploads to personal My Drive folders, so sharing a My Drive folder with the service account is not sufficient. The Canva-generated PDF is uploaded to the Shared Drive and its Drive ID is recorded in the student row.
 
-The first Canva-based `stage` run opens a browser for Canva authorization and saves a refreshable token to `CANVA_TOKEN_JSON` (default `canva-token.json`). Canva Pro supports the design Autofill API used here. Canva creates a personalized design in your Canva account for each student; the app downloads its PDF to `.certificate_staging` and uploads that PDF to Google Drive. The generated Canva designs remain in Canva. Only student names are sent to Canva for the Canva workflow, so confirm this is permitted by your institution's privacy requirements. Keep the client secret and token file private.
+The first Canva-based `stage` run opens a browser for Canva authorization and saves a refreshable token to `CANVA_TOKEN_JSON` (default `canva-token.json`). Canva Pro supports the design Autofill API used here. Canva creates a personalized design in your Canva account for each student; the app downloads its PDF to `.certificate_staging` and uploads that PDF to Google Drive. The generated Canva designs remain in Canva. When credentials are enabled, the app also sends the credential ID and (when `QR_CODE` exists) a locally generated QR image asset to Canva; the QR contains the verification URL. No student email addresses are sent. Confirm that sharing these credential details with Canva is permitted by your institution's privacy requirements. If you add the `asset:write` scope after previously authorizing, delete the file specified by `CANVA_TOKEN_JSON` (default `canva-token.json`) and run a Canva-based `stage` again to authorize the new scope. Keep the client secret and token file private.
 
-Local Office files use the literal placeholders `{{Student Name}}` and `{{Course}}`. They are edited with `python-pptx`/`python-docx` and converted using LibreOffice; DOCX can alternatively use `docx2pdf` if Microsoft Word is installed.
+Local Office files use the literal placeholders `{{Student Name}}` and `{{Course}}`. With credentials enabled, `{{Credential ID}}` is also replaced when present. They are edited with `python-pptx`/`python-docx` and converted using LibreOffice; DOCX can alternatively use `docx2pdf` if Microsoft Word is installed.
 
 Generated PDFs are kept in `.certificate_staging` locally. Canva generation requires `DRIVE_ARCHIVE_FOLDER_ID`; local Office generation uploads PDFs there when it is set. Any Drive archive folder used for uploads must be in a Shared Drive accessible to the service account. `Notes` stores the Drive file reference used by `send`. The control-center Sheet stays in the Google Drive account that created it.
 
@@ -186,6 +196,25 @@ cert-dispatch send
 ```
 
 The script lists the recipients and asks for the exact word `SEND`. It sends nothing unless this confirmation is entered and the status rule above is satisfied. If you created a Gmail draft for a row, `send` sends that draft (including edits you made in Gmail); otherwise it composes and sends the message directly. Certificates are attached as PDFs with a clean `{Student Name}_Certificate.pdf` filename. A successful send records `Sent` and a UTC timestamp. Failed sends are recorded as `Error` with the staged-file reference preserved in `Notes`; after fixing the issue, explicitly set the status back to `Approved` (HITL on) or `Ready to Send` (HITL off) before retrying with `send`.
+
+## 7. Verifiable credentials
+
+With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID, stores it with its verification URL in the student row, and adds a locally generated QR code to the PDF. Canva designs can use the optional `QR_CODE` image field for native placement; otherwise the QR is stamped onto the exported PDF. Local Office templates can include `{{Credential ID}}`.
+
+To publish the verification page:
+
+1. Create a public GitHub repository for the verification site. Use the supplied `verify-site/index.html` as its `index.html`, and set the `Settings` value `VERIFY_BASE_URL` to the site's published URL (for example, `https://your-user.github.io/airc-verify`).
+2. Set `VERIFY_SITE_DIR` in `.env` to the local checkout of that repository. The default is `verify-site` in this project.
+3. After sending certificates, run:
+
+   ```powershell
+   cert-dispatch publish-registry
+   ```
+
+   The command reads the Students tab and writes `registry.json` into `VERIFY_SITE_DIR`. Only `Sent` and `Revoked` credentials are included; registry keys are SHA-256 hashes of IDs and the public record contains the recipient name, course, and issue date, not email.
+4. Commit and push `index.html` and `registry.json` to the Pages repository. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, and select `main` / root. Run `publish-registry` and push the updated JSON after each send or revocation.
+
+To revoke a credential, set its `Students` row `Status` to exactly `Revoked`, then run `cert-dispatch publish-registry` and push the updated registry. Revoked rows are not staged, drafted, or sent. Confirm that publishing recipient names and courses on a public site is permitted by your institution's privacy requirements.
 
 ## Troubleshooting
 

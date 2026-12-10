@@ -27,6 +27,7 @@ except ImportError:
 
 from .canva import CanvaClient
 from .config import env_value
+from .credentials import make_qr_png, new_credential_id, stamp_pdf, verify_url
 from .google_services import (
     archive_pdf,
     collect_existing_certificates,
@@ -102,11 +103,69 @@ def _replacements(student: Student) -> dict[str, str]:
     }
 
 
-def _replace_docx_placeholders(path: Path, student: Student) -> None:
+def _credential_row(student: Student) -> dict[str, str]:
+    return {"Credential ID": student.values.get("credential id", "")}
+
+
+def _credentials_enabled(settings: dict[str, str]) -> bool:
+    return settings.get("CREDENTIALS_ENABLED", "TRUE").strip().upper() == "TRUE"
+
+
+def _ensure_credential_id(
+    row: dict[str, str],
+    settings: dict[str, str],
+    all_rows: list[list[str]],
+    indexes: dict[str, int],
+) -> str:
+    credential_id = row.get("Credential ID", "")
+    if not credential_id.strip():
+        credential_index = indexes["credential id"]
+        credential_id = new_credential_id(
+            settings["CREDENTIAL_PREFIX"],
+            (
+                values[credential_index]
+                for values in all_rows[1:]
+                if credential_index < len(values)
+            ),
+        )
+        row["Credential ID"] = credential_id
+    return credential_id
+
+
+def attach_credential(
+    row: dict[str, str],
+    pdf_path: Path,
+    settings: dict[str, str],
+    all_rows: list[list[str]],
+    indexes: dict[str, int],
+) -> None:
+    if not _credentials_enabled(settings):
+        return
+
+    credential_id = _ensure_credential_id(row, settings, all_rows, indexes)
+    url = verify_url(settings["VERIFY_BASE_URL"], credential_id)
+    stamp_pdf(
+        pdf_path,
+        pdf_path,
+        url,
+        x_mm=float(settings["QR_X_MM"]),
+        y_mm=float(settings["QR_Y_MM"]),
+        size_mm=float(settings["QR_SIZE_MM"]),
+    )
+    row["Verify URL"] = url
+
+
+def _replace_docx_placeholders(
+    path: Path,
+    student: Student,
+    credential_id: str = "",
+) -> None:
     if Document is None:
         raise RuntimeError("python-docx is required to edit DOCX templates.")
     document = Document(str(path))
     replacements = _replacements(student)
+    if credential_id:
+        replacements["{{Credential ID}}"] = credential_id
     for paragraph in document.paragraphs:
         _replace_paragraph_text(paragraph, replacements)
     for table in document.tables:
@@ -121,11 +180,17 @@ def _replace_docx_placeholders(path: Path, student: Student) -> None:
     document.save(str(path))
 
 
-def _replace_pptx_placeholders(path: Path, student: Student) -> None:
+def _replace_pptx_placeholders(
+    path: Path,
+    student: Student,
+    credential_id: str = "",
+) -> None:
     if Presentation is None:
         raise RuntimeError("python-pptx is required to edit PPTX templates.")
     presentation = Presentation(str(path))
     replacements = _replacements(student)
+    if credential_id:
+        replacements["{{Credential ID}}"] = credential_id
 
     def visit_shapes(shapes: Any) -> None:
         for shape in shapes:
@@ -195,6 +260,20 @@ def _stage_metadata(location: str, reference: str, filename: str) -> str:
     )
 
 
+def _copy_certificate_as_pdf(source: Path, target: Path) -> None:
+    if source.suffix.lower() == ".pdf":
+        shutil.copy2(source, target)
+        return
+
+    from PIL import Image, ImageSequence
+
+    with Image.open(source) as image:
+        frames = [frame.convert("RGB") for frame in ImageSequence.Iterator(image)]
+        if not frames:
+            raise ValueError(f"Image certificate contains no frames: {source}")
+        frames[0].save(target, format="PDF", save_all=True, append_images=frames[1:])
+
+
 def stage_matching(
     services: Services,
     settings: dict[str, str],
@@ -212,6 +291,9 @@ def stage_matching(
         if settings["HUMAN_IN_THE_LOOP"] == "TRUE"
         else "Ready to Send"
     )
+    credentials_enabled = _credentials_enabled(settings)
+    if credentials_enabled:
+        STAGING_FOLDER.mkdir(exist_ok=True)
     with collect_existing_certificates(settings, services.drive) as certificates:
         print(f"Found {len(certificates)} existing certificate file(s).")
         for certificate in certificates:
@@ -227,7 +309,16 @@ def stage_matching(
                 record_unmatched(services.spreadsheet, certificate.display_name, text)
                 print(f"Unmatched: {certificate.display_name} (score {score})")
                 continue
-            if certificate.drive_file_id:
+
+            credential_row = _credential_row(student)
+            if credentials_enabled:
+                output = STAGING_FOLDER / (
+                    f"{student.row_number}_{clean_filename(student.name)}_Certificate.pdf"
+                )
+                _copy_certificate_as_pdf(certificate.path, output)
+                attach_credential(credential_row, output, settings, rows, indexes)
+                notes = _stage_metadata("local", str(output.resolve()), output.name)
+            elif certificate.drive_file_id:
                 notes = _stage_metadata(
                     "drive",
                     certificate.drive_file_id,
@@ -251,6 +342,14 @@ def stage_matching(
                     "Match Score": str(score),
                     "Timestamp": timestamp,
                     "Notes": notes,
+                    **(
+                        {
+                            "Credential ID": credential_row["Credential ID"],
+                            "Verify URL": credential_row["Verify URL"],
+                        }
+                        if credentials_enabled
+                        else {}
+                    ),
                 },
             )
             remaining.remove(student)
@@ -286,7 +385,9 @@ def stage_generated(
         raise FileNotFoundError(f"Template file does not exist: {template_path}")
     if template_path is not None and template_path.suffix.lower() not in {".pptx", ".docx"}:
         raise ValueError("LOCAL_TEMPLATE_PATH must be a .pptx or .docx file.")
+    credentials_enabled = _credentials_enabled(settings)
     canva_client = None
+    canva_fields: set[str] = set()
     if template_path is None:
         if not env_value("DRIVE_ARCHIVE_FOLDER_ID"):
             raise ValueError(
@@ -294,7 +395,7 @@ def stage_generated(
                 "service account can add files."
             )
         canva_client = CanvaClient.from_environment()
-        canva_client.validate_design_template(template_value)
+        canva_fields = canva_client.validate_design_template(template_value)
 
     STAGING_FOLDER.mkdir(exist_ok=True)
     staged_status = (
@@ -303,32 +404,57 @@ def stage_generated(
         else "Ready to Send"
     )
     for student in students:
+        credential_row = _credential_row(student)
+        credential_id = (
+            _ensure_credential_id(credential_row, settings, rows, indexes)
+            if credentials_enabled
+            else ""
+        )
         output_name = f"{student.row_number}_{clean_filename(student.name)}_Certificate.pdf"
         output = STAGING_FOLDER / output_name
+        native_qr_used = False
         if template_path is None:
             if canva_client is None:
                 raise RuntimeError("Canva client was not initialized for the design template.")
-            canva_client.export_design_to_pdf(
+            qr_asset_id = ""
+            if credentials_enabled:
+                verify_url_value = verify_url(settings["VERIFY_BASE_URL"], credential_id)
+                credential_row["Verify URL"] = verify_url_value
+                if "QR_CODE" in canva_fields:
+                    qr_asset_id = canva_client.upload_image_asset(
+                        make_qr_png(verify_url_value),
+                        f"{credential_id}.png",
+                    )
+            native_qr_used = canva_client.export_design_to_pdf(
                 template_value,
                 student.name,
                 output,
+                credential_id=(
+                    credential_id if "CREDENTIAL_ID" in canva_fields else ""
+                ),
+                qr_asset_id=qr_asset_id,
             )
-            drive_file_id = archive_pdf(services.drive, output)
-            if not drive_file_id:
-                raise RuntimeError("Canva-generated PDF was not uploaded to Google Drive.")
-            notes = _stage_metadata("drive", drive_file_id, output.name)
         else:
             working_copy = STAGING_FOLDER / (
                 f"{student.row_number}_{clean_filename(student.name)}{template_path.suffix.lower()}"
             )
             shutil.copy2(template_path, working_copy)
             if template_path.suffix.lower() == ".docx":
-                _replace_docx_placeholders(working_copy, student)
+                _replace_docx_placeholders(working_copy, student, credential_id)
             else:
-                _replace_pptx_placeholders(working_copy, student)
+                _replace_pptx_placeholders(working_copy, student, credential_id)
             _convert_office_to_pdf(working_copy, output)
             working_copy.unlink(missing_ok=True)
-            drive_file_id = archive_pdf(services.drive, output)
+
+        if credentials_enabled and not (template_path is None and native_qr_used):
+            attach_credential(credential_row, output, settings, rows, indexes)
+
+        drive_file_id = archive_pdf(services.drive, output)
+        if template_path is None and not drive_file_id:
+            raise RuntimeError("Canva-generated PDF was not uploaded to Google Drive.")
+        if template_path is None:
+            notes = _stage_metadata("drive", drive_file_id, output.name)
+        else:
             notes = _stage_metadata(
                 "drive" if drive_file_id else "local",
                 drive_file_id or str(output.resolve()),
@@ -347,6 +473,14 @@ def stage_generated(
                 "Match Score": "",
                 "Timestamp": timestamp,
                 "Notes": notes,
+                **(
+                    {
+                        "Credential ID": credential_row["Credential ID"],
+                        "Verify URL": credential_row["Verify URL"],
+                    }
+                    if credentials_enabled
+                    else {}
+                ),
             },
         )
         print(f"Generated and staged {output.name} for {student.name}. Status: {staged_status}.")

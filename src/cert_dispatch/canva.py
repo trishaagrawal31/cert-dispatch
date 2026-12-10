@@ -23,6 +23,7 @@ CANVA_SCOPES = (
     "design:content:read",
     "design:content:write",
     "design:meta:read",
+    "asset:write",
 )
 DEFAULT_REDIRECT_URI = "http://127.0.0.1:8765/callback"
 POLL_INTERVAL_SECONDS = 2
@@ -266,6 +267,71 @@ class CanvaClient:
             body=body,
         )
 
+    def upload_image_asset(self, png_bytes: bytes, name: str) -> str:
+        access_token = self._get_access_token()
+        metadata = json.dumps(
+            {"name_base64": base64.b64encode(name.encode("utf-8")).decode("ascii")}
+        )
+        request = Request(
+            f"{CANVA_API_URL}/asset-uploads",
+            data=png_bytes,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/octet-stream",
+                "Asset-Upload-Metadata": metadata,
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=30) as response:
+                upload = _read_json_response(response)
+        except HTTPError as error:
+            details = error.read().decode("utf-8", errors="replace")
+            raise RuntimeError(
+                f"Canva image asset upload failed with HTTP {error.code}: {details}"
+            ) from error
+
+        job = upload.get("job")
+        if not isinstance(job, dict) or not job.get("id"):
+            raise RuntimeError("Canva did not return an ID for its image asset upload job.")
+        return self._poll_asset_upload(access_token, str(job["id"]))
+
+    def _poll_asset_upload(self, access_token: str, job_id: str) -> str:
+        deadline = time.monotonic() + JOB_TIMEOUT_SECONDS
+        delay = 1.0
+        while True:
+            response = self._api_request(
+                access_token,
+                "GET",
+                f"asset-uploads/{quote(job_id, safe='')}",
+            )
+            job = response.get("job")
+            if not isinstance(job, dict):
+                raise RuntimeError("Canva image asset upload response did not contain a job.")
+            status = job.get("status")
+            if status == "success":
+                result = job.get("result")
+                asset = result.get("asset") if isinstance(result, dict) else None
+                asset_id = asset.get("id") if isinstance(asset, dict) else None
+                if not asset_id:
+                    raise RuntimeError(
+                        "Canva image asset upload succeeded without returning an asset ID."
+                    )
+                return str(asset_id)
+            if status == "failed":
+                error = job.get("error", {})
+                detail = error.get("message", "Canva reported that the image upload failed.")
+                raise RuntimeError(f"Canva image asset upload failed: {detail}")
+            if status != "in_progress":
+                raise RuntimeError(
+                    f"Canva image asset upload returned an unknown status: {status!r}."
+                )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Timed out waiting for Canva image asset upload.")
+            time.sleep(min(delay, remaining))
+            delay = min(delay * 2, 10.0)
+
     def _poll_job(
         self,
         access_token: str,
@@ -297,7 +363,7 @@ class CanvaClient:
                 raise TimeoutError(f"Timed out waiting for Canva {job_type} job {job_id}.")
             time.sleep(min(POLL_INTERVAL_SECONDS, remaining))
 
-    def validate_design_template(self, design_id: str) -> None:
+    def validate_design_template(self, design_id: str) -> set[str]:
         access_token = self._get_access_token()
         response = self._api_request(
             access_token,
@@ -321,26 +387,88 @@ class CanvaClient:
                 f"Fields reported by Canva: {found}. In the design, use Apps > Bulk Create > "
                 "Labels to add the required fields."
             )
+        supported_fields = {"STUDENT_NAME"}
+        credential_id_field = dataset.get("CREDENTIAL_ID")
+        if (
+            isinstance(credential_id_field, dict)
+            and credential_id_field.get("type") == "text"
+        ):
+            supported_fields.add("CREDENTIAL_ID")
+        qr_code_field = dataset.get("QR_CODE")
+        if isinstance(qr_code_field, dict) and qr_code_field.get("type") == "image":
+            supported_fields.add("QR_CODE")
+        return supported_fields
+
+    @staticmethod
+    def _is_unknown_field_error(error: RuntimeError, field: str) -> bool:
+        message = str(error).casefold()
+        unknown_field_phrases = (
+            "unknown field",
+            "unsupported field",
+            "invalid field",
+            "field does not exist",
+            "unrecognized field",
+        )
+        return (
+            "http 400" in message
+            and field.casefold() in message
+            and any(phrase in message for phrase in unknown_field_phrases)
+        )
 
     def export_design_to_pdf(
         self,
         design_id: str,
         student_name: str,
         output: Path,
-    ) -> None:
+        *,
+        credential_id: str = "",
+        qr_asset_id: str = "",
+    ) -> bool:
         access_token = self._get_access_token()
-        autofill = self._api_request(
-            access_token,
-            "POST",
-            "autofills",
-            {
-                "type": "create_from_design",
-                "design_id": design_id,
-                "data": {
-                    "STUDENT_NAME": {"type": "text", "text": student_name},
-                },
-            },
-        )
+        autofill_body = {
+            "type": "create_from_design",
+            "design_id": design_id,
+            "data": {"STUDENT_NAME": {"type": "text", "text": student_name}},
+        }
+        if credential_id:
+            autofill_body["data"]["CREDENTIAL_ID"] = {
+                "type": "text",
+                "text": credential_id,
+            }
+        if qr_asset_id:
+            autofill_body["data"]["QR_CODE"] = {
+                "type": "image",
+                "asset_id": qr_asset_id,
+            }
+        native_qr_used = bool(qr_asset_id)
+        while True:
+            try:
+                autofill = self._api_request(
+                    access_token,
+                    "POST",
+                    "autofills",
+                    autofill_body,
+                )
+                break
+            except RuntimeError as error:
+                if credential_id and self._is_unknown_field_error(error, "CREDENTIAL_ID"):
+                    print(
+                        "Canva rejected the CREDENTIAL_ID field; continuing without printing "
+                        "the ID in the design. The QR and Sheet still contain the credential ID."
+                    )
+                    autofill_body["data"].pop("CREDENTIAL_ID")
+                    credential_id = ""
+                    continue
+                if qr_asset_id and self._is_unknown_field_error(error, "QR_CODE"):
+                    print(
+                        "Canva rejected the QR_CODE field; the exported PDF will be stamped "
+                        "with the QR instead."
+                    )
+                    autofill_body["data"].pop("QR_CODE")
+                    qr_asset_id = ""
+                    native_qr_used = False
+                    continue
+                raise
         autofill_job = autofill.get("job")
         if not isinstance(autofill_job, dict) or not autofill_job.get("id"):
             raise RuntimeError("Canva did not return an ID for its design autofill job.")
@@ -399,3 +527,4 @@ class CanvaClient:
         if not pdf_bytes.startswith(b"%PDF-"):
             raise RuntimeError("Canva's export download did not contain a valid PDF.")
         output.write_bytes(pdf_bytes)
+        return native_qr_used

@@ -15,7 +15,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "command",
         nargs="?",
-        choices=("init", "stage", "draft", "send"),
+        choices=("init", "stage", "draft", "send", "publish-registry"),
         help="Action to run.",
     )
     legacy_actions = parser.add_mutually_exclusive_group()
@@ -45,6 +45,13 @@ def parse_args() -> argparse.Namespace:
         dest="legacy_action",
         action="store_const",
         const="send",
+        help=argparse.SUPPRESS,
+    )
+    legacy_actions.add_argument(
+        "--publish-registry",
+        dest="legacy_action",
+        action="store_const",
+        const="publish-registry",
         help=argparse.SUPPRESS,
     )
     args = parser.parse_args()

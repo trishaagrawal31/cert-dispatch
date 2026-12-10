@@ -8,6 +8,9 @@ from typing import Any
 import gspread
 
 
+CREDENTIAL_HEADERS = ("Credential ID", "Verify URL")
+
+
 STUDENTS_HEADERS = (
     "Student Name",
     "Email",
@@ -17,6 +20,7 @@ STUDENTS_HEADERS = (
     "Match Score",
     "Timestamp",
     "Notes",
+    *CREDENTIAL_HEADERS,
 )
 
 
@@ -37,6 +41,12 @@ DEFAULT_SETTINGS = (
     ("EMAIL_SIGNATURE_NAME", "Trisha Agrawal"),
     ("EMAIL_SIGNATURE_TITLE", "Vice President, AI and Robotics Center"),
     ("EMAIL_CC", ""),
+    ("CREDENTIALS_ENABLED", "TRUE"),
+    ("CREDENTIAL_PREFIX", "ARC"),
+    ("VERIFY_BASE_URL", "https://<your-github-user>.github.io/airc-verify"),
+    ("QR_X_MM", "221.5"),
+    ("QR_Y_MM", "20.5"),
+    ("QR_SIZE_MM", "17"),
 )
 
 

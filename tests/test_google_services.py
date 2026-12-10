@@ -2,13 +2,55 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from cert_dispatch.google_services import collect_existing_certificates
-from cert_dispatch.models import Services, Student
+from cert_dispatch.google_services import (
+    _initialize_header,
+    collect_existing_certificates,
+    load_students,
+)
+from cert_dispatch.models import Services, Student, STUDENTS_HEADERS
 
 
 class GoogleServiceTests(unittest.TestCase):
+    def test_credential_headers_are_added_after_notes_without_reordering_columns(self) -> None:
+        worksheet = Mock()
+        existing_headers = [
+            "Student Name",
+            "Email",
+            "Course",
+            "Status",
+            "Matched File",
+            "Match Score",
+            "Timestamp",
+            "Notes",
+            "Custom Column",
+        ]
+        updated_headers = existing_headers[:8] + [
+            "Credential ID",
+            "Verify URL",
+            "Custom Column",
+        ]
+        worksheet.get_all_values.side_effect = [
+            [existing_headers],
+            [updated_headers],
+        ]
+        worksheet.col_count = 26
+
+        _initialize_header(worksheet, STUDENTS_HEADERS)
+        _initialize_header(worksheet, STUDENTS_HEADERS)
+
+        worksheet.insert_cols.assert_called_once_with(
+            [[""], [""]],
+            col=9,
+            inherit_from_before=False,
+        )
+        worksheet.update.assert_called_once_with(
+            [updated_headers],
+            "A1",
+            value_input_option="RAW",
+        )
+
     def test_student_model_and_local_certificate_collection(self) -> None:
         student = Student(2, {"student name": "Example Student", "email": "student@example.com"})
         self.assertEqual(student.name, "Example Student")
@@ -27,6 +69,36 @@ class GoogleServiceTests(unittest.TestCase):
                 ) as certificates:
                     self.assertEqual(len(certificates), 1)
                     self.assertEqual(certificates[0].display_name, "existing.pdf")
+
+    def test_revoked_rows_are_not_returned_for_staging(self) -> None:
+        indexes = {
+            header.casefold(): index
+            for index, header in enumerate(STUDENTS_HEADERS)
+        }
+
+        def row(name: str, status: str) -> list[str]:
+            values = [""] * len(STUDENTS_HEADERS)
+            values[indexes["student name"]] = name
+            values[indexes["email"]] = f"{name.lower().replace(' ', '.')}@example.com"
+            values[indexes["status"]] = status
+            return values
+
+        worksheet = Mock()
+        worksheet.get_all_values.return_value = [
+            list(STUDENTS_HEADERS),
+            row("Pending Student", "Pending"),
+            row("Revoked Student", "Revoked"),
+            row("Blank Status Student", ""),
+        ]
+        spreadsheet = Mock()
+        spreadsheet.worksheet.return_value = worksheet
+
+        _, _, students, _ = load_students(spreadsheet)
+
+        self.assertEqual(
+            [student.name for student in students],
+            ["Pending Student", "Blank Status Student"],
+        )
 
 
 if __name__ == "__main__":

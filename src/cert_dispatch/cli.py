@@ -2,12 +2,36 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from .certificates import stage
 from .config import env_value, load_env, parse_args
+from .credentials import build_registry
 from .emailing import create_staged_drafts, send_staged
-from .google_services import authenticate, get_services, initialize_sheet
+from .google_services import authenticate, get_services, initialize_sheet, load_students
 from .models import Services
+
+
+def publish_registry(services: Services) -> None:
+    _, rows, _, indexes = load_students(services.spreadsheet)
+    registry_fields = ("Student Name", "Course", "Status", "Timestamp", "Credential ID")
+    registry_rows = [
+        {
+            field: row[indexes[field.casefold()]].strip()
+            if indexes[field.casefold()] < len(row)
+            else ""
+            for field in registry_fields
+        }
+        for row in rows[1:]
+    ]
+    output_directory = Path(env_value("VERIFY_SITE_DIR") or "verify-site").expanduser()
+    output_path = output_directory / "registry.json"
+    count = build_registry(registry_rows, output_path)
+    print(
+        f"Wrote {count} issued credentials to {output_path}. "
+        "Commit and push the verification site to publish; run this again after sends "
+        "or revocations."
+    )
 
 
 def main() -> None:
@@ -31,8 +55,10 @@ def main() -> None:
         create_staged_drafts(services)
     elif action == "send":
         send_staged(services)
+    elif action == "publish-registry":
+        publish_registry(services)
     elif action is None:
-        raise SystemExit("Choose a command: init, stage, draft, or send.")
+        raise SystemExit("Choose a command: init, stage, draft, send, or publish-registry.")
 
 
 def run() -> None:

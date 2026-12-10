@@ -1,0 +1,106 @@
+import hashlib
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from pypdf import PdfReader
+from reportlab.pdfgen import canvas
+
+from cert_dispatch.credentials import build_registry, new_credential_id, stamp_pdf
+
+
+class CredentialUtilityTests(unittest.TestCase):
+    def test_credential_ids_match_format_and_avoid_existing_ids(self) -> None:
+        with patch(
+            "cert_dispatch.credentials.secrets.choice",
+            side_effect=["A"] * 12 + ["B"] * 6,
+        ):
+            first = new_credential_id("arc", [])
+            second = new_credential_id("ARC", [first.lower()])
+
+        pattern = r"^ARC-\d{4}-[0-9A-HJKMNP-TV-Z]{6}$"
+        self.assertRegex(first, pattern)
+        self.assertRegex(second, pattern)
+        self.assertNotEqual(first, second)
+
+    def test_stamp_pdf_preserves_page_count_and_dimensions(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "certificate.pdf"
+            document = canvas.Canvas(str(path), pagesize=(300, 200))
+            document.drawString(20, 100, "first page")
+            document.showPage()
+            document.setPageSize((400, 250))
+            document.drawString(20, 100, "second page")
+            document.save()
+
+            original = PdfReader(str(path))
+            original_sizes = [
+                (float(page.mediabox.width), float(page.mediabox.height))
+                for page in original.pages
+            ]
+            stamp_pdf(
+                path,
+                path,
+                "https://verify.example/#ARC-2026-7K3QX9",
+                x_mm=10,
+                y_mm=10,
+                size_mm=17,
+            )
+
+            stamped = PdfReader(str(path))
+            stamped_sizes = [
+                (float(page.mediabox.width), float(page.mediabox.height))
+                for page in stamped.pages
+            ]
+            self.assertEqual(len(stamped.pages), len(original_sizes))
+            self.assertEqual(stamped_sizes, original_sizes)
+
+    def test_registry_only_publishes_sent_and_revoked_with_hashed_ids(self) -> None:
+        rows = [
+            {
+                "Credential ID": "ARC-2026-SENT01",
+                "Student Name": "Sent Student",
+                "Course": "Robotics",
+                "Status": "Sent",
+                "Timestamp": "2026-12-10T10:00:00+00:00",
+                "Email": "sent@example.com",
+            },
+            {
+                "Credential ID": "ARC-2026-REVOKE",
+                "Student Name": "Revoked Student",
+                "Course": "AI",
+                "Status": "Revoked",
+                "Timestamp": "2026-12-09T10:00:00+00:00",
+                "Email": "revoked@example.com",
+            },
+            {
+                "Credential ID": "ARC-2026-PENDING",
+                "Student Name": "Pending Student",
+                "Course": "Robotics",
+                "Status": "Approved",
+                "Timestamp": "2026-12-08T10:00:00+00:00",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output = Path(temporary_directory) / "registry.json"
+            count = build_registry(rows, output)
+            contents = output.read_text(encoding="utf-8")
+
+        registry = json.loads(contents)
+        records = registry["records"]
+        sent_key = hashlib.sha256(b"ARC-2026-SENT01").hexdigest()
+        revoked_key = hashlib.sha256(b"ARC-2026-REVOKE").hexdigest()
+        self.assertEqual(count, 2)
+        self.assertEqual(set(records), {sent_key, revoked_key})
+        self.assertEqual(records[sent_key]["status"], "valid")
+        self.assertEqual(records[revoked_key]["status"], "revoked")
+        self.assertNotIn("ARC-2026-SENT01", contents)
+        self.assertNotIn("sent@example.com", contents)
+        self.assertNotIn("Pending Student", contents)
+
+
+if __name__ == "__main__":
+    unittest.main()

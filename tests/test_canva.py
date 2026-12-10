@@ -1,3 +1,6 @@
+import base64
+import copy
+import json
 import tempfile
 import time
 import unittest
@@ -97,6 +100,106 @@ class CanvaExportTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, "STUDENT_NAME"):
                 self.client.validate_design_template("template-design")
+
+    def test_validate_returns_supported_native_fields(self) -> None:
+        with patch.object(
+            self.client,
+            "_api_request",
+            return_value={
+                "dataset": {
+                    "STUDENT_NAME": {"type": "text"},
+                    "CREDENTIAL_ID": {"type": "text"},
+                    "QR_CODE": {"type": "image"},
+                }
+            },
+        ):
+            fields = self.client.validate_design_template("template-design")
+
+        self.assertEqual(fields, {"STUDENT_NAME", "CREDENTIAL_ID", "QR_CODE"})
+
+    def test_upload_image_asset_sends_bytes_and_polls_until_success(self) -> None:
+        with (
+            patch(
+                "cert_dispatch.canva.urlopen",
+                return_value=BytesIO(b'{"job":{"id":"upload-job"}}'),
+            ) as upload,
+            patch.object(
+                self.client,
+                "_api_request",
+                side_effect=[
+                    {"job": {"id": "upload-job", "status": "in_progress"}},
+                    {
+                        "job": {
+                            "id": "upload-job",
+                            "status": "success",
+                            "result": {"asset": {"id": "asset-id"}},
+                        }
+                    },
+                ],
+            ) as api_request,
+            patch("cert_dispatch.canva.time.sleep"),
+        ):
+            asset_id = self.client.upload_image_asset(b"\x89PNG\r\n", "credential.png")
+
+        request = upload.call_args.args[0]
+        self.assertEqual(asset_id, "asset-id")
+        self.assertEqual(request.method, "POST")
+        self.assertEqual(request.data, b"\x89PNG\r\n")
+        self.assertEqual(request.get_header("Content-type"), "application/octet-stream")
+        self.assertEqual(
+            json.loads(request.get_header("Asset-upload-metadata")),
+            {"name_base64": base64.b64encode(b"credential.png").decode("ascii")},
+        )
+        self.assertEqual(api_request.call_args_list[0].args[1:3], ("GET", "asset-uploads/upload-job"))
+        self.assertEqual(api_request.call_count, 2)
+
+    def test_retries_without_credential_id_when_canva_rejects_the_field(self) -> None:
+        rejected_field = RuntimeError(
+            "Canva request POST /autofills failed with HTTP 400: Unknown field CREDENTIAL_ID"
+        )
+        attempted_bodies = []
+
+        def request(*args):
+            attempted_bodies.append(copy.deepcopy(args[3]))
+            if len(attempted_bodies) == 1:
+                raise rejected_field
+            if args[2] == "autofills":
+                return {"job": {"id": "autofill-job"}}
+            return {"job": {"id": "export-job"}}
+
+        with (
+            tempfile.TemporaryDirectory() as temporary_directory,
+            patch.object(
+                self.client,
+                "_api_request",
+                side_effect=request,
+            ) as api_request,
+            patch.object(
+                self.client,
+                "_poll_job",
+                side_effect=[
+                    {"result": {"design": {"id": "generated-design"}}},
+                    {"urls": ["https://download.example/certificate.pdf"]},
+                ],
+            ),
+            patch(
+                "cert_dispatch.canva.urlopen",
+                return_value=BytesIO(b"%PDF-1.7 test"),
+            ),
+        ):
+            output = Path(temporary_directory) / "certificate.pdf"
+            self.client.export_design_to_pdf(
+                "template-design",
+                "Student Example",
+                output,
+                credential_id="ARC-2026-7K3QX9",
+            )
+            self.assertTrue(output.is_file())
+
+        attempted_data = attempted_bodies[0]["data"]
+        retried_data = attempted_bodies[1]["data"]
+        self.assertIn("CREDENTIAL_ID", attempted_data)
+        self.assertNotIn("CREDENTIAL_ID", retried_data)
 
 
 if __name__ == "__main__":

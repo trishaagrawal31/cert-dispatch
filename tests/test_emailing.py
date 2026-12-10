@@ -5,8 +5,48 @@ from unittest.mock import Mock, patch
 
 from googleapiclient.errors import HttpError
 
-from cert_dispatch.emailing import _update_gmail_draft, create_staged_drafts
+from cert_dispatch.emailing import (
+    _certificate_bytes,
+    _update_gmail_draft,
+    create_staged_drafts,
+    send_staged,
+)
 from cert_dispatch.models import STUDENTS_HEADERS, Services
+
+
+class DriveCertificateFetchTests(unittest.TestCase):
+    def test_drive_refetch_reads_the_archived_stamped_pdf(self) -> None:
+        pdf_bytes = b"%PDF-1.7 staged-with-qr"
+        drive = Mock()
+        request = drive.files.return_value.get_media.return_value
+
+        class Downloader:
+            def __init__(self, buffer, _request) -> None:
+                self.buffer = buffer
+                self.finished = False
+
+            def next_chunk(self):
+                if not self.finished:
+                    self.buffer.write(pdf_bytes)
+                    self.finished = True
+                return None, self.finished
+
+        with patch("cert_dispatch.emailing.MediaIoBaseDownload", Downloader):
+            attachment, filename = _certificate_bytes(
+                drive,
+                {
+                    "kind": "drive",
+                    "reference": "archived-stamped-file-id",
+                    "filename": "certificate.pdf",
+                },
+            )
+
+        self.assertEqual(attachment, pdf_bytes)
+        self.assertEqual(filename, "certificate.pdf")
+        drive.files.return_value.get_media.assert_called_once_with(
+            fileId="archived-stamped-file-id",
+            supportsAllDrives=True,
+        )
 
 
 class UpdateGmailDraftTests(unittest.TestCase):
@@ -87,6 +127,57 @@ class CreateStagedDraftTests(unittest.TestCase):
             create_staged_drafts(services)
 
         create_draft.assert_called_once()
+
+
+class RevokedStatusTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.indexes = {
+            header.casefold(): index
+            for index, header in enumerate(STUDENTS_HEADERS)
+        }
+        values = [""] * len(STUDENTS_HEADERS)
+        values[self.indexes["student name"]] = "Revoked Student"
+        values[self.indexes["email"]] = "revoked@example.com"
+        values[self.indexes["course"]] = "Robotics"
+        values[self.indexes["status"]] = "Revoked"
+        values[self.indexes["notes"]] = (
+            '{"kind":"local","reference":"certificate.pdf","filename":"certificate.pdf"}'
+        )
+        self.rows = [list(STUDENTS_HEADERS), values]
+        self.worksheet = Mock()
+        self.worksheet.get_all_values.return_value = self.rows
+        self.services = Services(spreadsheet=Mock(), drive=Mock())
+
+    def test_revoked_rows_are_never_drafted(self) -> None:
+        with (
+            patch("cert_dispatch.emailing.load_settings", return_value={}),
+            patch(
+                "cert_dispatch.emailing.load_students",
+                return_value=(self.worksheet, self.rows, [], self.indexes),
+            ),
+            patch("cert_dispatch.emailing.authenticate_gmail") as authenticate,
+        ):
+            create_staged_drafts(self.services)
+
+        authenticate.assert_not_called()
+
+    def test_revoked_rows_are_never_sent_with_hitl_on_or_off(self) -> None:
+        for hitl in ("TRUE", "FALSE"):
+            with self.subTest(hitl=hitl):
+                settings = {"HUMAN_IN_THE_LOOP": hitl}
+                with (
+                    patch("cert_dispatch.emailing.load_settings", return_value=settings),
+                    patch(
+                        "cert_dispatch.emailing.load_students",
+                        return_value=(self.worksheet, self.rows, [], self.indexes),
+                    ),
+                    patch("cert_dispatch.emailing.authenticate_gmail") as authenticate,
+                    patch("builtins.input") as confirmation,
+                ):
+                    send_staged(self.services)
+
+                authenticate.assert_not_called()
+                confirmation.assert_not_called()
 
 
 if __name__ == "__main__":
