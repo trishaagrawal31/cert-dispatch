@@ -50,8 +50,8 @@ requirements.txt        Runtime dependencies
 
 After installing the project, use concise commands such as `cert-dispatch draft`,
 `cert-dispatch stage`, and `cert-dispatch publish-registry`. You can also use
-`python -m cert_dispatch draft`. The legacy `--draft`, `--stage`, and
-`--publish-registry` forms remain supported.
+`python -m cert_dispatch draft`. The legacy `--draft`, `--stage`,
+`--delete-drafts`, and `--publish-registry` forms remain supported.
 
 Run the test suite from the project directory:
 
@@ -213,7 +213,15 @@ cert-dispatch draft
 
 Only staged rows with `Status` exactly `Approved` are included. Drafting does not change the approval status or send an email. The draft ID is stored in the row's `Notes`. Running `cert-dispatch draft` again updates that same Gmail draft using the latest `EMAIL_BODY`, subject, signature, CC, and logo from the Sheet and `.env`; it does not create duplicates. Updating replaces any manual edits made directly in that Gmail draft, so make final edits in Gmail after the last draft run.
 
-Drafts created by an earlier version for rows that are not approved are left untouched in Gmail, but will not be updated or sent by the `draft` command. Delete any such older drafts manually if you no longer need them.
+Drafts created by an earlier version for rows that are not approved are left untouched by the `draft` command. If their IDs are still recorded in the Sheet, `delete-drafts` can remove them too; delete any older untracked drafts manually.
+
+If the email body or signature needs correction and you want to discard all system-created drafts, run:
+
+```powershell
+cert-dispatch delete-drafts
+```
+
+The command only targets Gmail draft IDs recorded in the Sheet's `Students` and `Sent Log` Notes. It lists the affected recipients and requires typing `DELETE DRAFTS`; cancelling leaves everything unchanged. After deletion, fix the email text in the Settings tab, then run `cert-dispatch draft` again to create fresh drafts. Untracked Gmail drafts are never searched or deleted.
 
 Send eligible staged certificates:
 

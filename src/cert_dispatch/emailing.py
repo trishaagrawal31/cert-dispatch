@@ -23,7 +23,13 @@ from .google_services import (
     load_students,
     write_student_row,
 )
-from .models import DEFAULT_GMAIL_SENDER_NAME, STUDENTS_HEADERS, Services, Student
+from .models import (
+    DEFAULT_GMAIL_SENDER_NAME,
+    SENT_LOG_SHEET,
+    STUDENTS_HEADERS,
+    Services,
+    Student,
+)
 from .utils import clean_filename
 
 
@@ -441,3 +447,96 @@ def create_staged_drafts(services: Services) -> None:
             print(f"Draft creation failed for {values['email']}: {type(error).__name__}: {error}")
             continue
         print(f"{action} Gmail draft for {values['student name']}; no email was sent.")
+
+
+def delete_staged_drafts(services: Services) -> None:
+    students_worksheet, student_rows, _, _ = load_students(services.spreadsheet)
+    sent_log_worksheet = services.spreadsheet.worksheet(SENT_LOG_SHEET)
+    sent_log_rows = sent_log_worksheet.get_all_values()
+    references: dict[str, list[tuple[Any, int, int, dict[str, Any], str]]] = {}
+
+    for tab_name, worksheet, rows in (
+        ("Students", students_worksheet, student_rows),
+        (SENT_LOG_SHEET, sent_log_worksheet, sent_log_rows),
+    ):
+        if not rows:
+            continue
+        indexes = {
+            header.strip().casefold(): index
+            for index, header in enumerate(rows[0])
+        }
+        if "notes" not in indexes:
+            raise ValueError(f"{tab_name} tab is missing the Notes column.")
+        name_index = indexes.get("student name")
+        email_index = indexes.get("email")
+        notes_index = indexes["notes"]
+        for row_number, row in enumerate(rows[1:], start=2):
+            if notes_index >= len(row) or not row[notes_index].strip():
+                continue
+            try:
+                note_data = json.loads(row[notes_index])
+            except json.JSONDecodeError as error:
+                print(f"Skipping {tab_name} row {row_number}: Notes is not valid JSON ({error}).")
+                continue
+            if not isinstance(note_data, dict):
+                print(f"Skipping {tab_name} row {row_number}: Notes is not a JSON object.")
+                continue
+            draft_id = note_data.get("gmail_draft_id")
+            if not isinstance(draft_id, str) or not draft_id.strip():
+                continue
+            draft_id = draft_id.strip()
+            name = (
+                row[name_index].strip()
+                if name_index is not None and name_index < len(row)
+                else ""
+            )
+            email = (
+                row[email_index].strip()
+                if email_index is not None and email_index < len(row)
+                else ""
+            )
+            recipient = f"{name} <{email}>" if name and email else name or email
+            recipient = recipient or f"{tab_name} row {row_number}"
+            references.setdefault(draft_id, []).append(
+                (worksheet, row_number, notes_index, note_data, recipient)
+            )
+
+    if not references:
+        print("No system-created Gmail drafts are recorded in Students or Sent Log.")
+        return
+
+    print(f"System-created Gmail drafts recorded in the Sheet: {len(references)}")
+    for draft_id, entries in references.items():
+        print(f"  {entries[0][4]} (draft {draft_id})")
+    try:
+        confirmation = input('Type DELETE DRAFTS to remove these drafts: ').strip()
+    except EOFError:
+        print("No confirmation received; no drafts were deleted.")
+        return
+    if confirmation != "DELETE DRAFTS":
+        print("Confirmation not provided; no drafts were deleted.")
+        return
+
+    gmail_service = authenticate_gmail()
+    drafts = gmail_service.users().drafts()
+    deleted_count = 0
+    for draft_id, entries in references.items():
+        try:
+            drafts.delete(userId="me", id=draft_id).execute()
+        except HttpError as error:
+            if error.resp.status != 404:
+                raise
+            print(f"Draft {draft_id} was already absent from Gmail; clearing its Sheet reference.")
+        else:
+            print(f"Deleted draft {draft_id}.")
+
+        deleted_count += 1
+        for worksheet, row_number, notes_index, note_data, _recipient in entries:
+            note_data.pop("gmail_draft_id", None)
+            worksheet.update_cell(
+                row_number,
+                notes_index + 1,
+                json.dumps(note_data, ensure_ascii=False),
+            )
+
+    print(f"Draft cleanup complete: {deleted_count} deleted or already absent.")

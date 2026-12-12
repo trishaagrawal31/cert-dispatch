@@ -10,9 +10,10 @@ from cert_dispatch.emailing import (
     _certificate_bytes,
     _update_gmail_draft,
     create_staged_drafts,
+    delete_staged_drafts,
     send_staged,
 )
-from cert_dispatch.models import STUDENTS_HEADERS, Services
+from cert_dispatch.models import SENT_LOG_SHEET, STUDENTS_HEADERS, Services
 
 
 class DriveCertificateFetchTests(unittest.TestCase):
@@ -128,6 +129,127 @@ class CreateStagedDraftTests(unittest.TestCase):
             create_staged_drafts(services)
 
         create_draft.assert_called_once()
+
+
+class DeleteStagedDraftTests(unittest.TestCase):
+    def test_deletes_only_sheet_tracked_drafts_and_clears_their_references(self) -> None:
+        indexes = {
+            header.casefold(): index
+            for index, header in enumerate(STUDENTS_HEADERS)
+        }
+
+        def row(name: str, email: str, draft_id: str) -> list[str]:
+            values = [""] * len(STUDENTS_HEADERS)
+            values[indexes["student name"]] = name
+            values[indexes["email"]] = email
+            values[indexes["notes"]] = json.dumps(
+                {"kind": "local", "reference": "cert.pdf", "gmail_draft_id": draft_id}
+            )
+            return values
+
+        student_rows = [
+            list(STUDENTS_HEADERS),
+            row("Current Student", "current@example.com", "draft-1"),
+        ]
+        sent_rows = [
+            list(STUDENTS_HEADERS),
+            row("Past Student", "past@example.com", "draft-2"),
+        ]
+        students_worksheet = Mock()
+        sent_log_worksheet = Mock()
+        sent_log_worksheet.get_all_values.return_value = sent_rows
+        services = Services(spreadsheet=Mock(), drive=Mock())
+        services.spreadsheet.worksheet.return_value = sent_log_worksheet
+        gmail_service = Mock()
+
+        with (
+            patch(
+                "cert_dispatch.emailing.load_students",
+                return_value=(students_worksheet, student_rows, [], indexes),
+            ),
+            patch("cert_dispatch.emailing.authenticate_gmail", return_value=gmail_service),
+            patch("builtins.input", return_value="DELETE DRAFTS"),
+        ):
+            delete_staged_drafts(services)
+
+        drafts = gmail_service.users.return_value.drafts.return_value
+        self.assertEqual(
+            drafts.delete.call_args_list,
+            [
+                unittest.mock.call(userId="me", id="draft-1"),
+                unittest.mock.call(userId="me", id="draft-2"),
+            ],
+        )
+        self.assertNotIn(
+            "gmail_draft_id",
+            json.loads(
+                students_worksheet.update_cell.call_args.args[2]
+            ),
+        )
+        self.assertNotIn(
+            "gmail_draft_id",
+            json.loads(sent_log_worksheet.update_cell.call_args.args[2]),
+        )
+
+    def test_clears_reference_when_gmail_draft_is_already_missing(self) -> None:
+        indexes = {
+            header.casefold(): index
+            for index, header in enumerate(STUDENTS_HEADERS)
+        }
+        row = [""] * len(STUDENTS_HEADERS)
+        row[indexes["notes"]] = '{"kind":"local","gmail_draft_id":"missing-id"}'
+        students_worksheet = Mock()
+        sent_log_worksheet = Mock()
+        sent_log_worksheet.get_all_values.return_value = [list(STUDENTS_HEADERS)]
+        services = Services(spreadsheet=Mock(), drive=Mock())
+        services.spreadsheet.worksheet.return_value = sent_log_worksheet
+        gmail_service = Mock()
+        delete_request = (
+            gmail_service.users.return_value.drafts.return_value.delete.return_value
+        )
+        delete_request.execute.side_effect = HttpError(
+            SimpleNamespace(status=404, reason="Not Found"),
+            b'{"error":{"code":404,"message":"Not found"}}',
+        )
+
+        with (
+            patch(
+                "cert_dispatch.emailing.load_students",
+                return_value=(students_worksheet, [list(STUDENTS_HEADERS), row], [], indexes),
+            ),
+            patch("cert_dispatch.emailing.authenticate_gmail", return_value=gmail_service),
+            patch("builtins.input", return_value="DELETE DRAFTS"),
+        ):
+            delete_staged_drafts(services)
+
+        saved_notes = json.loads(students_worksheet.update_cell.call_args.args[2])
+        self.assertNotIn("gmail_draft_id", saved_notes)
+
+    def test_cancellation_keeps_drafts_and_does_not_authenticate_gmail(self) -> None:
+        indexes = {
+            header.casefold(): index
+            for index, header in enumerate(STUDENTS_HEADERS)
+        }
+        row = [""] * len(STUDENTS_HEADERS)
+        row[indexes["notes"]] = '{"gmail_draft_id":"draft-1"}'
+        students_worksheet = Mock()
+        sent_log_worksheet = Mock()
+        sent_log_worksheet.get_all_values.return_value = [list(STUDENTS_HEADERS)]
+        services = Services(spreadsheet=Mock(), drive=Mock())
+        services.spreadsheet.worksheet.return_value = sent_log_worksheet
+
+        with (
+            patch(
+                "cert_dispatch.emailing.load_students",
+                return_value=(students_worksheet, [list(STUDENTS_HEADERS), row], [], indexes),
+            ),
+            patch("cert_dispatch.emailing.authenticate_gmail") as authenticate_gmail,
+            patch("builtins.input", return_value="NO"),
+        ):
+            delete_staged_drafts(services)
+
+        authenticate_gmail.assert_not_called()
+        students_worksheet.update_cell.assert_not_called()
 
 
 class SentLogTests(unittest.TestCase):

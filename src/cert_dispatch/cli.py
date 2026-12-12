@@ -7,7 +7,7 @@ from pathlib import Path
 from .certificates import stage
 from .config import env_value, load_env, parse_args
 from .credentials import build_registry
-from .emailing import create_staged_drafts, send_staged
+from .emailing import create_staged_drafts, delete_staged_drafts, send_staged
 from .google_services import (
     authenticate,
     get_services,
@@ -73,12 +73,16 @@ def main() -> None:
         stage(services)
     elif action == "draft":
         create_staged_drafts(services)
+    elif action == "delete-drafts":
+        delete_staged_drafts(services)
     elif action == "send":
         send_staged(services)
     elif action == "publish-registry":
         publish_registry(services)
     elif action is None:
-        raise SystemExit("Choose a command: init, stage, draft, send, or publish-registry.")
+        raise SystemExit(
+            "Choose a command: init, stage, draft, delete-drafts, send, or publish-registry."
+        )
 
 
 def run() -> None:
