@@ -398,15 +398,9 @@ def stage_generated(
         canva_client = CanvaClient.from_environment()
         canva_fields = canva_client.validate_design_template(template_value)
         if credentials_enabled and "QR_CODE" not in canva_fields:
-            print(
-                "Canva did not report a QR_CODE image field. Its generated design may keep "
-                "the image placeholder; the exported PDF will still receive a QR overlay. "
-                "Add a Bulk Create image field named exactly QR_CODE to show it in Canva."
-            )
-        elif credentials_enabled:
-            print(
-                "Canva reported the QR_CODE image field; submitting the QR asset and adding "
-                "a QR overlay to the exported PDF."
+            raise ValueError(
+                "Canva must report an image data field named QR_CODE. Connect the QR image "
+                "frame to this Bulk Create field; Canva generation does not add a PDF QR overlay."
             )
 
     STAGING_FOLDER.mkdir(exist_ok=True)
@@ -460,7 +454,7 @@ def stage_generated(
             _convert_office_to_pdf(working_copy, output)
             working_copy.unlink(missing_ok=True)
 
-        if credentials_enabled:
+        if credentials_enabled and template_path is not None:
             attach_credential(credential_row, output, settings, rows, indexes)
 
         drive_file_id = archive_pdf(services.drive, output)

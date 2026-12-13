@@ -281,94 +281,132 @@ class CredentialStagingTests(unittest.TestCase):
                 updated_row[_indexes()["credential id"]]
             ))
 
-    def test_canva_qr_is_clickable_with_native_and_stamped_qrs(self) -> None:
-        cases = (
-            ({"STUDENT_NAME", "CREDENTIAL_ID"}, False),
-            ({"STUDENT_NAME", "CREDENTIAL_ID", "QR_CODE"}, True),
-        )
-        for canva_fields, native_qr in cases:
-            with self.subTest(native_qr=native_qr), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                staging = root / "staging"
-                row_values = _student_values()
-                rows = [list(STUDENTS_HEADERS), row_values]
-                worksheet = Mock()
-                services = Services(spreadsheet=Mock(), drive=Mock())
-                events: list[str] = []
-                canva_client = Mock()
-                canva_client.validate_design_template.return_value = canva_fields
-                canva_client.upload_image_asset.return_value = "qr-asset-id"
+    def test_canva_uses_native_qr_without_pdf_overlay(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            staging = root / "staging"
+            row_values = _student_values()
+            rows = [list(STUDENTS_HEADERS), row_values]
+            worksheet = Mock()
+            services = Services(spreadsheet=Mock(), drive=Mock())
+            events: list[str] = []
+            canva_client = Mock()
+            canva_client.validate_design_template.return_value = {
+                "STUDENT_NAME",
+                "CREDENTIAL_ID",
+                "QR_CODE",
+            }
+            canva_client.upload_image_asset.return_value = "qr-asset-id"
 
-                def export(_design: str, _name: str, output: Path, **kwargs: str) -> bool:
-                    output.write_bytes(b"%PDF-1.7 test")
-                    self.assertEqual(kwargs["qr_asset_id"], "qr-asset-id" if native_qr else "")
-                    self.assertTrue(kwargs["credential_id"].startswith("ARC-"))
-                    return native_qr
+            def export(_design: str, _name: str, output: Path, **kwargs: str) -> bool:
+                output.write_bytes(b"%PDF-1.7 test")
+                self.assertEqual(kwargs["qr_asset_id"], "qr-asset-id")
+                self.assertTrue(kwargs["credential_id"].startswith("ARC-"))
+                return True
 
-                canva_client.export_design_to_pdf.side_effect = export
-                settings = {
-                    "SOURCE_LOCATION": "DRIVE",
-                    "HUMAN_IN_THE_LOOP": "TRUE",
-                    "CREDENTIALS_ENABLED": "TRUE",
-                    "CREDENTIAL_PREFIX": "ARC",
-                    "VERIFY_BASE_URL": "https://verify.example/airc",
-                    "QR_X_MM": "221.5",
-                    "QR_Y_MM": "20.5",
-                    "QR_SIZE_MM": "17",
-                    "QR_COLOR": "BLACK",
-                }
-                env_values = {
-                    "CANVA_DESIGN_ID": "design-id",
-                    "DRIVE_ARCHIVE_FOLDER_ID": "archive-folder-id",
-                }
+            canva_client.export_design_to_pdf.side_effect = export
+            settings = {
+                "SOURCE_LOCATION": "DRIVE",
+                "HUMAN_IN_THE_LOOP": "TRUE",
+                "CREDENTIALS_ENABLED": "TRUE",
+                "CREDENTIAL_PREFIX": "ARC",
+                "VERIFY_BASE_URL": "https://verify.example/airc",
+                "QR_X_MM": "221.5",
+                "QR_Y_MM": "20.5",
+                "QR_SIZE_MM": "17",
+                "QR_COLOR": "BLACK",
+            }
+            env_values = {
+                "CANVA_DESIGN_ID": "design-id",
+                "DRIVE_ARCHIVE_FOLDER_ID": "archive-folder-id",
+            }
 
-                def stamp(*_args: object, **kwargs: object) -> None:
-                    self.assertEqual(kwargs["qr_color"], "BLACK")
-                    events.append("stamp-and-link")
+            def archive(_drive: object, _pdf_path: Path) -> str:
+                events.append("archive")
+                return "archived-file-id"
 
-                def archive(_drive: object, _pdf_path: Path) -> str:
-                    events.append("archive")
-                    return "archived-file-id"
+            with (
+                patch(
+                    "cert_dispatch.certificates.env_value",
+                    side_effect=lambda key: env_values.get(key, ""),
+                ),
+                patch("cert_dispatch.certificates.STAGING_FOLDER", staging),
+                patch(
+                    "cert_dispatch.certificates.CanvaClient.from_environment",
+                    return_value=canva_client,
+                ),
+                patch("cert_dispatch.certificates.stamp_pdf") as stamp,
+                patch("cert_dispatch.certificates.archive_pdf", side_effect=archive),
+            ):
+                stage_generated(
+                    services,
+                    settings,
+                    worksheet,
+                    rows,
+                    [_student(row_values)],
+                    _indexes(),
+                )
 
-                with (
-                    patch(
-                        "cert_dispatch.certificates.env_value",
-                        side_effect=lambda key: env_values.get(key, ""),
-                    ),
-                    patch("cert_dispatch.certificates.STAGING_FOLDER", staging),
-                    patch(
-                        "cert_dispatch.certificates.CanvaClient.from_environment",
-                        return_value=canva_client,
-                    ),
-                    patch("cert_dispatch.certificates.stamp_pdf", side_effect=stamp),
-                    patch("cert_dispatch.certificates.archive_pdf", side_effect=archive),
-                ):
-                    stage_generated(
-                        services,
-                        settings,
-                        worksheet,
-                        rows,
-                        [_student(row_values)],
-                        _indexes(),
-                    )
+            canva_client.upload_image_asset.assert_called_once()
+            qr_png = canva_client.upload_image_asset.call_args.args[0]
+            qr_image = Image.open(io.BytesIO(qr_png)).convert("RGBA")
+            qr_colors = {
+                pixel[:3]
+                for _, pixel in qr_image.getcolors(qr_image.width * qr_image.height)
+                if pixel[3] > 0
+            }
+            self.assertEqual(qr_image.getpixel((0, 0))[3], 0)
+            self.assertEqual(qr_colors, {(0, 0, 0)})
+            self.assertEqual(events, ["archive"])
+            stamp.assert_not_called()
 
-                if native_qr:
-                    canva_client.upload_image_asset.assert_called_once()
-                    qr_png = canva_client.upload_image_asset.call_args.args[0]
-                    qr_image = Image.open(io.BytesIO(qr_png)).convert("RGBA")
-                    qr_colors = {
-                        pixel[:3]
-                        for _, pixel in qr_image.getcolors(
-                            qr_image.width * qr_image.height
-                        )
-                        if pixel[3] > 0
-                    }
-                    self.assertEqual(qr_image.getpixel((0, 0))[3], 0)
-                    self.assertEqual(qr_colors, {(0, 0, 0)})
-                    self.assertEqual(events, ["stamp-and-link", "archive"])
-                else:
-                    canva_client.upload_image_asset.assert_not_called()
-                    self.assertEqual(events, ["stamp-and-link", "archive"])
+    def test_canva_requires_qr_code_field_when_credentials_are_enabled(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            row_values = _student_values()
+            rows = [list(STUDENTS_HEADERS), row_values]
+            worksheet = Mock()
+            services = Services(spreadsheet=Mock(), drive=Mock())
+            canva_client = Mock()
+            canva_client.validate_design_template.return_value = {
+                "STUDENT_NAME",
+                "CREDENTIAL_ID",
+            }
+            settings = {
+                "SOURCE_LOCATION": "DRIVE",
+                "HUMAN_IN_THE_LOOP": "TRUE",
+                "CREDENTIALS_ENABLED": "TRUE",
+                "CREDENTIAL_PREFIX": "ARC",
+            }
+            env_values = {
+                "CANVA_DESIGN_ID": "design-id",
+                "DRIVE_ARCHIVE_FOLDER_ID": "archive-folder-id",
+            }
+
+            with (
+                patch(
+                    "cert_dispatch.certificates.env_value",
+                    side_effect=lambda key: env_values.get(key, ""),
+                ),
+                patch(
+                    "cert_dispatch.certificates.STAGING_FOLDER",
+                    Path(directory) / "staging",
+                ),
+                patch(
+                    "cert_dispatch.certificates.CanvaClient.from_environment",
+                    return_value=canva_client,
+                ),
+                self.assertRaisesRegex(ValueError, "QR_CODE"),
+            ):
+                stage_generated(
+                    services,
+                    settings,
+                    worksheet,
+                    rows,
+                    [_student(row_values)],
+                    _indexes(),
+                )
+
+            canva_client.export_design_to_pdf.assert_not_called()
 
 
 if __name__ == "__main__":

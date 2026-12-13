@@ -460,14 +460,10 @@ class CanvaClient:
                     credential_id = ""
                     continue
                 if qr_asset_id and self._is_unknown_field_error(error, "QR_CODE"):
-                    print(
-                        "Canva rejected the QR_CODE field; the exported PDF will be stamped "
-                        "with the QR instead."
-                    )
-                    autofill_body["data"].pop("QR_CODE")
-                    qr_asset_id = ""
-                    native_qr_used = False
-                    continue
+                    raise RuntimeError(
+                        "Canva rejected the QR_CODE image field. Connect the QR image frame "
+                        "to a Bulk Create image field named exactly QR_CODE."
+                    ) from error
                 raise
         autofill_job = autofill.get("job")
         if not isinstance(autofill_job, dict) or not autofill_job.get("id"):

@@ -181,6 +181,19 @@ class CanvaExportTests(unittest.TestCase):
             ),
         )
 
+    def test_does_not_fall_back_when_canva_rejects_qr_code_field(self) -> None:
+        rejected_field = RuntimeError(
+            "Canva request POST /autofills failed with HTTP 400: Unknown field QR_CODE"
+        )
+        with patch.object(self.client, "_api_request", side_effect=rejected_field):
+            with self.assertRaisesRegex(RuntimeError, "Connect the QR image frame"):
+                self.client.export_design_to_pdf(
+                    "template-design",
+                    "Student Example",
+                    Path("certificate.pdf"),
+                    qr_asset_id="uploaded-qr-asset",
+                )
+
     def test_upload_image_asset_sends_bytes_and_polls_until_success(self) -> None:
         with (
             patch(
