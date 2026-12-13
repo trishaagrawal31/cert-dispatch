@@ -44,7 +44,7 @@ def publish_registry(services: Services) -> None:
         }
         for row in sent_log_rows[1:]
     )
-    output_directory = Path(env_value("VERIFY_SITE_DIR") or "verify-site").expanduser()
+    output_directory = Path(env_value("VERIFY_SITE_DIR") or ".").expanduser()
     output_path = output_directory / "registry.json"
     count = build_registry(registry_rows, output_path)
     print(

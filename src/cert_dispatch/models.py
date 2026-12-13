@@ -46,7 +46,7 @@ DEFAULT_SETTINGS = (
     ("EMAIL_CC", ""),
     ("CREDENTIALS_ENABLED", "TRUE"),
     ("CREDENTIAL_PREFIX", "ARC"),
-    ("VERIFY_BASE_URL", "https://<your-github-user>.github.io/airc-verify"),
+    ("VERIFY_BASE_URL", "https://trishaagrawal31.github.io/cert-dispatch"),
     ("QR_X_MM", "221.5"),
     ("QR_Y_MM", "20.5"),
     ("QR_SIZE_MM", "17"),

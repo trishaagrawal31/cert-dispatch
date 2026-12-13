@@ -88,6 +88,26 @@ class PublishRegistryTests(unittest.TestCase):
             )
             self.assertIn("Wrote 2 issued credentials", output.getvalue())
 
+    def test_defaults_registry_output_to_repository_root(self) -> None:
+        rows = [list(STUDENTS_HEADERS)]
+        services = Services(spreadsheet=Mock(), drive=Mock())
+        with (
+            patch(
+                "cert_dispatch.cli.load_students",
+                return_value=(Mock(), rows, [], {}),
+            ),
+            patch(
+                "cert_dispatch.cli.load_sent_log_rows",
+                return_value=rows,
+            ),
+            patch("cert_dispatch.cli.env_value", return_value=""),
+            patch("cert_dispatch.cli.build_registry", return_value=0) as build,
+            redirect_stdout(io.StringIO()),
+        ):
+            publish_registry(services)
+
+        build.assert_called_once_with([], Path(".") / "registry.json")
+
 
 if __name__ == "__main__":
     unittest.main()

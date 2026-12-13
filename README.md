@@ -40,9 +40,8 @@ src/
     config.py           CLI arguments and local configuration
     models.py           Shared data structures and defaults
     utils.py            Shared helpers
-verify-site/
-  index.html            Public credential verification page
-  airc-alternate.png    AIRC alternate logo used by the page
+index.html               GitHub Pages credential verification page
+airc-alternate.png       AIRC alternate logo used by the page
 tests/                  Automated unit tests
 pyproject.toml          Package metadata and CLI entry point
 requirements.txt        Runtime dependencies
@@ -117,7 +116,7 @@ Add a row per student. To stage a student, leave `Status` blank or set it to `Pe
 | `EMAIL_CC` | Blank | Optional comma-separated CC addresses included on every email |
 | `CREDENTIALS_ENABLED` | `TRUE` | `TRUE`, `FALSE` |
 | `CREDENTIAL_PREFIX` | `ARC` | Prefix for generated credential IDs |
-| `VERIFY_BASE_URL` | `https://<your-github-user>.github.io/airc-verify` | Public verification site URL |
+| `VERIFY_BASE_URL` | `https://trishaagrawal31.github.io/cert-dispatch` | Public verification site URL |
 | `QR_X_MM` | `221.5` | QR placement area's left-edge anchor in mm from the page's left edge |
 | `QR_Y_MM` | `20.5` | QR placement area's lower-edge anchor; Canva uses the page's top edge, local PDFs use the bottom edge |
 | `QR_SIZE_MM` | `17` | QR image size in mm |
@@ -237,18 +236,18 @@ With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID 
 
 Canva Autofill accepts image and text data, but this integration has no per-student hyperlink field. A link can be added manually in Canva, but it would be static across generated certificates. The app adds the unique per-student clickable link to the exported PDF; this does not change the Canva design itself.
 
-To publish the verification page:
+To publish the verification page from this repository:
 
-1. Create a public GitHub repository for the verification site. Copy `verify-site/index.html` and `verify-site/airc-alternate.png` into its root, and set the `Settings` value `VERIFY_BASE_URL` to the site's published URL (for example, `https://your-user.github.io/airc-verify`).
-2. Set `VERIFY_SITE_DIR` in `.env` to the local checkout of that repository. The default is `verify-site` in this project.
+1. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, and select `main` / root. The site's URL is `https://trishaagrawal31.github.io/cert-dispatch`; set the `VERIFY_BASE_URL` value in the Google Sheet's `Settings` tab to this URL.
+2. Leave `VERIFY_SITE_DIR` unset (or set it to `.`) so the registry is written to this repository's root beside `index.html`.
 3. After sending certificates, run:
 
    ```powershell
    cert-dispatch publish-registry
    ```
 
-   The command reads the Students and Sent Log tabs and writes `registry.json` into `VERIFY_SITE_DIR`. Only `Sent` and `Revoked` credentials are included; registry keys are SHA-256 hashes of IDs and public records contain only validity status, never recipient names, courses, issue dates, or contact details. The page confirms an ID but does not identify its holder.
-4. Commit and push `index.html`, `airc-alternate.png`, and `registry.json` to the Pages repository. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, and select `main` / root. Run `publish-registry` and push the updated JSON after each send or revocation.
+   The command reads the Students and Sent Log tabs and writes `registry.json` into the repository root. Only `Sent` and `Revoked` credentials are included; registry keys are SHA-256 hashes of IDs and public records contain only validity status, never recipient names, courses, issue dates, or contact details. The page confirms an ID but does not identify its holder.
+4. Commit and push `registry.json` after each send or revocation so GitHub Pages serves the latest registry. The page files are already at the repository root.
 
 New credential IDs have a 26-character random suffix (about 130 bits of entropy). Existing IDs are reused when restaging so that already-issued certificates remain valid; IDs created by earlier versions are not upgraded automatically. To revoke a sent credential, change its `Sent Log` row `Status` to exactly `Revoked`, then run `cert-dispatch publish-registry` and push the updated registry. Revoked rows are not staged, drafted, or sent. Existing `Students` rows marked `Revoked` are transferred to `Sent Log` on the next command. The public site reveals only whether an ID is valid or revoked; verify the holder's identity separately. Existing rows already marked `Sent` when the Sent Log feature is added are left in `Students`; future successful sends go to `Sent Log`.
 
