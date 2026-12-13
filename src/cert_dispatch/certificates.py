@@ -138,6 +138,8 @@ def attach_credential(
     settings: dict[str, str],
     all_rows: list[list[str]],
     indexes: dict[str, int],
+    *,
+    draw_qr: bool = True,
 ) -> None:
     if not _credentials_enabled(settings):
         return
@@ -152,6 +154,7 @@ def attach_credential(
         y_mm=float(settings["QR_Y_MM"]),
         size_mm=float(settings["QR_SIZE_MM"]),
         qr_color=settings.get("QR_COLOR", "WHITE"),
+        draw_qr=draw_qr,
     )
     row["Verify URL"] = url
 
@@ -450,8 +453,15 @@ def stage_generated(
             _convert_office_to_pdf(working_copy, output)
             working_copy.unlink(missing_ok=True)
 
-        if credentials_enabled and not (template_path is None and native_qr_used):
-            attach_credential(credential_row, output, settings, rows, indexes)
+        if credentials_enabled:
+            attach_credential(
+                credential_row,
+                output,
+                settings,
+                rows,
+                indexes,
+                draw_qr=not (template_path is None and native_qr_used),
+            )
 
         drive_file_id = archive_pdf(services.drive, output)
         if template_path is None and not drive_file_id:

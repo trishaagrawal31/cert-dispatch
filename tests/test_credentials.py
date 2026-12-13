@@ -10,6 +10,7 @@ from unittest.mock import patch
 from PIL import Image
 from pypdf import PdfReader
 import qrcode
+from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 from cert_dispatch.credentials import (
@@ -136,6 +137,24 @@ class CredentialUtilityTests(unittest.TestCase):
             self.assertTrue(
                 any("/SMask" in image.get_object() for image in xobjects.values())
             )
+            links = [
+                annotation.get_object()
+                for annotation in stamped.pages[0].annotations
+                if annotation.get_object()["/Subtype"] == "/Link"
+            ]
+            self.assertEqual(len(links), 1)
+            self.assertEqual(
+                links[0]["/A"]["/URI"],
+                "https://verify.example/#ARC-2026-7K3QX9",
+            )
+            expected_rect = (
+                11.5 * mm,
+                11.5 * mm,
+                (11.5 + 17) * mm,
+                (11.5 + 17) * mm,
+            )
+            for actual, expected in zip(links[0]["/Rect"], expected_rect):
+                self.assertAlmostEqual(float(actual), expected, places=5)
 
     def test_registry_only_publishes_sent_and_revoked_with_hashed_ids(self) -> None:
         rows = [

@@ -171,7 +171,7 @@ Set `WORKFLOW_MODE` to `GENERATE_TEMPLATE`.
 
 #### Canva setup
 
-1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add one text data field named exactly `STUDENT_NAME` to the text element where the student's name should appear. For native QR placement, also add an image field named `QR_CODE` and connect it to the QR image element. You may add a text field named `CREDENTIAL_ID` to print the ID. If `QR_CODE` is absent, the app stamps the QR onto the exported PDF locally. Do not add a `COURSE` field if the certificate should not include a course.
+1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add one text data field named exactly `STUDENT_NAME` to the text element where the student's name should appear. For native QR placement, also add an image field named `QR_CODE` and connect it to the QR image element. You may add a text field named `CREDENTIAL_ID` to print the ID. If `QR_CODE` is absent, the app stamps the QR onto the exported PDF locally. For a native Canva QR, place the image on the exported page at `QR_X_MM + 1.5 mm`, `QR_Y_MM + 1.5 mm`, with width and height `QR_SIZE_MM`; the invisible PDF click target uses those same bounds. Do not add a `COURSE` field if the certificate should not include a course.
 2. Enable multi-factor authentication on your Canva account. In the [Canva Developer Portal](https://www.canva.com/developers/), create a Canva REST API app for Canva for your platform using user OAuth (not a service app). For an individual Canva Pro account, use a public app; private apps require an Enterprise team. Enable these scopes: `design:content:read`, `design:content:write`, `design:meta:read`, `asset:read`, and `asset:write`.
 3. Add this redirect URL to the app's OAuth settings: `http://127.0.0.1:8765/callback`.
 4. Put the app's client ID and client secret in `.env` as `CANVA_CLIENT_ID` and `CANVA_CLIENT_SECRET`. Set `CANVA_REDIRECT_URI` to the same redirect URL. Copy the design ID from the Canva design URL into `CANVA_DESIGN_ID`.
@@ -233,7 +233,7 @@ The script lists the recipients and asks for the exact word `SEND`. It sends not
 
 ## 7. Verifiable credentials
 
-With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID, stores it with its verification URL in the student row, and adds a locally generated QR code to the PDF. QR backgrounds are transparent; `QR_COLOR` defaults to white for dark designs, and can be set to black for light designs. The QR uses solid square modules for a clean, scannable appearance. Canva designs can use the optional `QR_CODE` image field for native placement; otherwise the QR is stamped onto the exported PDF. Local Office templates can include `{{Credential ID}}`.
+With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID, stores it with its verification URL in the student row, and adds a clickable verification link over the QR area in the PDF. The link does not change the certificate's appearance; scanning the QR still works. QR backgrounds are transparent; `QR_COLOR` defaults to white for dark designs, and can be set to black for light designs. The QR uses solid square modules for a clean, scannable appearance. Canva designs can use the optional `QR_CODE` image field for native placement; otherwise the QR is stamped onto the exported PDF. Local Office templates can include `{{Credential ID}}`.
 
 To publish the verification page:
 

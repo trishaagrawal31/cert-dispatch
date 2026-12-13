@@ -281,7 +281,7 @@ class CredentialStagingTests(unittest.TestCase):
                 updated_row[_indexes()["credential id"]]
             ))
 
-    def test_canva_uses_native_qr_when_supported_and_stamps_when_missing(self) -> None:
+    def test_canva_qr_is_clickable_with_native_and_stamped_qrs(self) -> None:
         cases = (
             ({"STUDENT_NAME", "CREDENTIAL_ID"}, False),
             ({"STUDENT_NAME", "CREDENTIAL_ID", "QR_CODE"}, True),
@@ -324,7 +324,8 @@ class CredentialStagingTests(unittest.TestCase):
 
                 def stamp(*_args: object, **kwargs: object) -> None:
                     self.assertEqual(kwargs["qr_color"], "BLACK")
-                    events.append("stamp")
+                    self.assertEqual(kwargs["draw_qr"], not native_qr)
+                    events.append("stamp-and-link" if kwargs["draw_qr"] else "link-only")
 
                 def archive(_drive: object, _pdf_path: Path) -> str:
                     events.append("archive")
@@ -365,10 +366,10 @@ class CredentialStagingTests(unittest.TestCase):
                     }
                     self.assertEqual(qr_image.getpixel((0, 0))[3], 0)
                     self.assertEqual(qr_colors, {(0, 0, 0)})
-                    self.assertEqual(events, ["archive"])
+                    self.assertEqual(events, ["link-only", "archive"])
                 else:
                     canva_client.upload_image_asset.assert_not_called()
-                    self.assertEqual(events, ["stamp", "archive"])
+                    self.assertEqual(events, ["stamp-and-link", "archive"])
 
 
 if __name__ == "__main__":
