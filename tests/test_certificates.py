@@ -325,6 +325,10 @@ class CredentialStagingTests(unittest.TestCase):
                 events.append("archive")
                 return "archived-file-id"
 
+            def add_pdf_link(*_args: object, **kwargs: object) -> None:
+                self.assertFalse(kwargs["draw_qr"])
+                events.append("link")
+
             with (
                 patch(
                     "cert_dispatch.certificates.env_value",
@@ -335,7 +339,7 @@ class CredentialStagingTests(unittest.TestCase):
                     "cert_dispatch.certificates.CanvaClient.from_environment",
                     return_value=canva_client,
                 ),
-                patch("cert_dispatch.certificates.stamp_pdf") as stamp,
+                patch("cert_dispatch.certificates.stamp_pdf", side_effect=add_pdf_link) as stamp,
                 patch("cert_dispatch.certificates.archive_pdf", side_effect=archive),
             ):
                 stage_generated(
@@ -357,8 +361,8 @@ class CredentialStagingTests(unittest.TestCase):
             }
             self.assertEqual(qr_image.getpixel((0, 0))[3], 0)
             self.assertEqual(qr_colors, {(0, 0, 0)})
-            self.assertEqual(events, ["archive"])
-            stamp.assert_not_called()
+            self.assertEqual(events, ["link", "archive"])
+            stamp.assert_called_once()
 
     def test_canva_requires_qr_code_field_when_credentials_are_enabled(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

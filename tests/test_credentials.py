@@ -156,6 +156,37 @@ class CredentialUtilityTests(unittest.TestCase):
             for actual, expected in zip(links[0]["/Rect"], expected_rect):
                 self.assertAlmostEqual(float(actual), expected, places=5)
 
+    def test_stamp_pdf_can_add_a_link_without_drawing_another_qr(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "canva-certificate.pdf"
+            document = canvas.Canvas(str(path), pagesize=(300, 200))
+            document.drawString(20, 100, "Canva QR already present")
+            document.save()
+
+            stamp_pdf(
+                path,
+                path,
+                "https://verify.example/#ARC-2026-7K3QX9",
+                x_mm=10,
+                y_mm=10,
+                size_mm=17,
+                draw_qr=False,
+            )
+
+            page = PdfReader(str(path)).pages[0]
+            self.assertIn("Canva QR already present", page.extract_text())
+            self.assertFalse(page.get("/Resources", {}).get("/XObject"))
+            links = [
+                annotation.get_object()
+                for annotation in page.annotations
+                if annotation.get_object()["/Subtype"] == "/Link"
+            ]
+            self.assertEqual(len(links), 1)
+            self.assertEqual(
+                links[0]["/A"]["/URI"],
+                "https://verify.example/#ARC-2026-7K3QX9",
+            )
+
     def test_registry_only_publishes_sent_and_revoked_with_hashed_ids(self) -> None:
         rows = [
             {

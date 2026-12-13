@@ -171,7 +171,7 @@ Set `WORKFLOW_MODE` to `GENERATE_TEMPLATE`.
 
 #### Canva setup
 
-1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add one text data field named exactly `STUDENT_NAME` to the text element where the student's name should appear. Add an image field named `QR_CODE` and connect it to the QR image frame; the app inserts the QR into that Canva field, and staging stops with an error if Canva does not report it. You may add a text field named `CREDENTIAL_ID` to print the ID. Canva output is not modified with a QR after PDF export. Do not add a `COURSE` field if the certificate should not include a course.
+1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add one text data field named exactly `STUDENT_NAME` to the text element where the student's name should appear. Add an image field named `QR_CODE` and connect it to the QR image frame; the app inserts the QR into that Canva field, and staging stops with an error if Canva does not report it. You may add a text field named `CREDENTIAL_ID` to print the ID. Place the QR frame at `QR_X_MM + 1.5 mm`, `QR_Y_MM + 1.5 mm`, with width and height `QR_SIZE_MM`; after export the app adds only the clickable link annotation over those bounds, not another QR image. Do not add a `COURSE` field if the certificate should not include a course.
 2. Enable multi-factor authentication on your Canva account. In the [Canva Developer Portal](https://www.canva.com/developers/), create a Canva REST API app for Canva for your platform using user OAuth (not a service app). For an individual Canva Pro account, use a public app; private apps require an Enterprise team. Enable these scopes: `design:content:read`, `design:content:write`, `design:meta:read`, `asset:read`, and `asset:write`.
 3. Add this redirect URL to the app's OAuth settings: `http://127.0.0.1:8765/callback`.
 4. Put the app's client ID and client secret in `.env` as `CANVA_CLIENT_ID` and `CANVA_CLIENT_SECRET`. Set `CANVA_REDIRECT_URI` to the same redirect URL. Copy the design ID from the Canva design URL into `CANVA_DESIGN_ID`.
@@ -233,9 +233,9 @@ The script lists the recipients and asks for the exact word `SEND`. It sends not
 
 ## 7. Verifiable credentials
 
-With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID and stores its verification URL in the student row. Canva-generated certificates receive the QR through the Canva `QR_CODE` image field only; the app does not add a QR or link annotation after export. Local Office and matched-file workflows continue to stamp a QR and clickable PDF link. QR backgrounds are transparent; `QR_COLOR` defaults to white for dark designs and can be set to black for light designs. The QR remains scannable on phones.
+With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID and stores its verification URL in the student row. Canva-generated certificates receive the QR through the Canva `QR_CODE` image field; after Canva exports the PDF, the app adds only an invisible clickable link annotation over the QR, without drawing another QR. Local Office and matched-file workflows continue to stamp a QR and clickable PDF link. QR backgrounds are transparent; `QR_COLOR` defaults to white for dark designs and can be set to black for light designs. The QR remains scannable on phones.
 
-Canva Autofill accepts image and text data, but this integration has no per-student hyperlink field. A link can be added manually in Canva, but it would be static across generated certificates; a clickable link to each student's unique URL requires a PDF link annotation, which this Canva workflow intentionally does not add.
+Canva Autofill accepts image and text data, but this integration has no per-student hyperlink field. A link can be added manually in Canva, but it would be static across generated certificates. The app adds the unique per-student clickable link to the exported PDF; this does not change the Canva design itself.
 
 To publish the verification page:
 
