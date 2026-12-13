@@ -118,8 +118,8 @@ Add a row per student. To stage a student, leave `Status` blank or set it to `Pe
 | `CREDENTIALS_ENABLED` | `TRUE` | `TRUE`, `FALSE` |
 | `CREDENTIAL_PREFIX` | `ARC` | Prefix for generated credential IDs |
 | `VERIFY_BASE_URL` | `https://<your-github-user>.github.io/airc-verify` | Public verification site URL |
-| `QR_X_MM` | `221.5` | QR placement area's left edge in mm from page bottom-left |
-| `QR_Y_MM` | `20.5` | QR placement area's bottom edge in mm from page bottom-left |
+| `QR_X_MM` | `221.5` | QR placement area's left-edge anchor in mm from the page's left edge |
+| `QR_Y_MM` | `20.5` | QR placement area's lower-edge anchor; Canva uses the page's top edge, local PDFs use the bottom edge |
 | `QR_SIZE_MM` | `17` | QR image size in mm |
 | `QR_COLOR` | `WHITE` | QR foreground color: `WHITE` for dark designs or `BLACK` for light designs; background stays transparent |
 
@@ -171,7 +171,7 @@ Set `WORKFLOW_MODE` to `GENERATE_TEMPLATE`.
 
 #### Canva setup
 
-1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add one text data field named exactly `STUDENT_NAME` to the text element where the student's name should appear. Add an image field named `QR_CODE` and connect it to the QR image frame; the app inserts the QR into that Canva field, and staging stops with an error if Canva does not report it. You may add a text field named `CREDENTIAL_ID` to print the ID. Place the QR frame at `QR_X_MM + 1.5 mm`, `QR_Y_MM + 1.5 mm`, with width and height `QR_SIZE_MM`; after export the app adds only the clickable link annotation over those bounds, not another QR image. Do not add a `COURSE` field if the certificate should not include a course.
+1. In Canva, create a single-page certificate design. In the editor, open **Apps → Bulk Create → Labels** and add one text data field named exactly `STUDENT_NAME` to the text element where the student's name should appear. Add an image field named `QR_CODE` and connect it to the QR image frame; the app inserts the QR into that Canva field, and staging stops with an error if Canva does not report it. You may add a text field named `CREDENTIAL_ID` to print the ID. Align the QR frame with the configured QR placement anchor; Canva's Y anchor is measured from the page top and is converted to PDF coordinates for the clickable link. After export the app adds only the clickable link annotation, not another QR image. Do not add a `COURSE` field if the certificate should not include a course.
 2. Enable multi-factor authentication on your Canva account. In the [Canva Developer Portal](https://www.canva.com/developers/), create a Canva REST API app for Canva for your platform using user OAuth (not a service app). For an individual Canva Pro account, use a public app; private apps require an Enterprise team. Enable these scopes: `design:content:read`, `design:content:write`, `design:meta:read`, `asset:read`, and `asset:write`.
 3. Add this redirect URL to the app's OAuth settings: `http://127.0.0.1:8765/callback`.
 4. Put the app's client ID and client secret in `.env` as `CANVA_CLIENT_ID` and `CANVA_CLIENT_SECRET`. Set `CANVA_REDIRECT_URI` to the same redirect URL. Copy the design ID from the Canva design URL into `CANVA_DESIGN_ID`.

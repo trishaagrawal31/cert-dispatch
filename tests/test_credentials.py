@@ -187,6 +187,40 @@ class CredentialUtilityTests(unittest.TestCase):
                 "https://verify.example/#ARC-2026-7K3QX9",
             )
 
+    def test_stamp_pdf_converts_top_origin_anchor_for_link(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "canva-certificate.pdf"
+            document = canvas.Canvas(str(path), pagesize=(300, 200))
+            document.drawString(20, 100, "Canva QR already present")
+            document.save()
+
+            stamp_pdf(
+                path,
+                path,
+                "https://verify.example/#ARC-2026-7K3QX9",
+                x_mm=10,
+                y_mm=30,
+                size_mm=17,
+                draw_qr=False,
+                y_from_top=True,
+            )
+
+            page = PdfReader(str(path)).pages[0]
+            link = next(
+                annotation.get_object()
+                for annotation in page.annotations
+                if annotation.get_object()["/Subtype"] == "/Link"
+            )
+            expected_bottom = 200 - 30 * mm + 1.5 * mm
+            expected_rect = (
+                11.5 * mm,
+                expected_bottom,
+                (11.5 + 17) * mm,
+                expected_bottom + 17 * mm,
+            )
+            for actual, expected in zip(link["/Rect"], expected_rect):
+                self.assertAlmostEqual(float(actual), expected, places=5)
+
     def test_registry_only_publishes_sent_and_revoked_with_hashed_ids(self) -> None:
         rows = [
             {

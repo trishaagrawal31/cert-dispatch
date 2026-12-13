@@ -96,12 +96,14 @@ def stamp_pdf(
     page_index: int = 0,
     qr_color: str = "WHITE",
     draw_qr: bool = True,
+    y_from_top: bool = False,
 ) -> None:
     """Add a QR, its clickable link, or both to one PDF page.
 
     x_mm / y_mm anchor the lower-left of the old white-tile placement area;
     pad_mm keeps the QR in its existing position while leaving the page visible.
     Set draw_qr=False when the page already contains a Canva-generated QR.
+    Set y_from_top=True when y_mm measures that anchor from the top edge.
     """
     reader = PdfReader(str(src))
     page = reader.pages[page_index]
@@ -109,7 +111,8 @@ def stamp_pdf(
     h = float(page.mediabox.height)
 
     qr_left = (x_mm + pad_mm) * mm
-    qr_bottom = (y_mm + pad_mm) * mm
+    y_anchor = h / mm - y_mm if y_from_top else y_mm
+    qr_bottom = (y_anchor + pad_mm) * mm
     qr_size = size_mm * mm
     overlay_page = None
     if draw_qr:

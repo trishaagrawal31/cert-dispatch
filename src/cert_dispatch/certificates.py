@@ -140,6 +140,7 @@ def attach_credential(
     indexes: dict[str, int],
     *,
     draw_qr: bool = True,
+    y_from_top: bool = False,
 ) -> None:
     if not _credentials_enabled(settings):
         return
@@ -155,6 +156,7 @@ def attach_credential(
         size_mm=float(settings["QR_SIZE_MM"]),
         qr_color=settings.get("QR_COLOR", "WHITE"),
         draw_qr=draw_qr,
+        y_from_top=y_from_top,
     )
     row["Verify URL"] = url
 
@@ -405,6 +407,7 @@ def stage_generated(
                 "Canva must report an image data field named QR_CODE. Connect the QR image "
                 "frame to this Bulk Create field; Canva generation does not add a PDF QR overlay."
             )
+        print(f"Canva Autofill fields detected: {', '.join(sorted(canva_fields))}")
 
     STAGING_FOLDER.mkdir(exist_ok=True)
     staged_status = (
@@ -429,11 +432,16 @@ def stage_generated(
                 verify_url_value = verify_url(settings["VERIFY_BASE_URL"], credential_id)
                 credential_row["Verify URL"] = verify_url_value
                 if "QR_CODE" in canva_fields:
+                    qr_png = make_qr_png(
+                        verify_url_value,
+                        foreground_color=settings.get("QR_COLOR", "WHITE"),
+                    )
+                    print(
+                        f"Uploading Canva QR image ({len(qr_png)} bytes) for "
+                        f"{student.name}."
+                    )
                     qr_asset_id = canva_client.upload_image_asset(
-                        make_qr_png(
-                            verify_url_value,
-                            foreground_color=settings.get("QR_COLOR", "WHITE"),
-                        ),
+                        qr_png,
                         f"{credential_id}.png",
                     )
             canva_client.export_design_to_pdf(
@@ -465,6 +473,7 @@ def stage_generated(
                 rows,
                 indexes,
                 draw_qr=template_path is not None,
+                y_from_top=template_path is None,
             )
 
         drive_file_id = archive_pdf(services.drive, output)

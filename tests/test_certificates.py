@@ -327,6 +327,7 @@ class CredentialStagingTests(unittest.TestCase):
 
             def add_pdf_link(*_args: object, **kwargs: object) -> None:
                 self.assertFalse(kwargs["draw_qr"])
+                self.assertTrue(kwargs["y_from_top"])
                 events.append("link")
 
             with (
