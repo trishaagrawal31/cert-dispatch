@@ -138,8 +138,6 @@ def attach_credential(
     settings: dict[str, str],
     all_rows: list[list[str]],
     indexes: dict[str, int],
-    *,
-    draw_qr: bool = True,
 ) -> None:
     if not _credentials_enabled(settings):
         return
@@ -154,7 +152,6 @@ def attach_credential(
         y_mm=float(settings["QR_Y_MM"]),
         size_mm=float(settings["QR_SIZE_MM"]),
         qr_color=settings.get("QR_COLOR", "WHITE"),
-        draw_qr=draw_qr,
     )
     row["Verify URL"] = url
 
@@ -400,6 +397,17 @@ def stage_generated(
             )
         canva_client = CanvaClient.from_environment()
         canva_fields = canva_client.validate_design_template(template_value)
+        if credentials_enabled and "QR_CODE" not in canva_fields:
+            print(
+                "Canva did not report a QR_CODE image field. Its generated design may keep "
+                "the image placeholder; the exported PDF will still receive a QR overlay. "
+                "Add a Bulk Create image field named exactly QR_CODE to show it in Canva."
+            )
+        elif credentials_enabled:
+            print(
+                "Canva reported the QR_CODE image field; submitting the QR asset and adding "
+                "a QR overlay to the exported PDF."
+            )
 
     STAGING_FOLDER.mkdir(exist_ok=True)
     staged_status = (
@@ -416,7 +424,6 @@ def stage_generated(
         )
         output_name = f"{student.row_number}_{clean_filename(student.name)}_Certificate.pdf"
         output = STAGING_FOLDER / output_name
-        native_qr_used = False
         if template_path is None:
             if canva_client is None:
                 raise RuntimeError("Canva client was not initialized for the design template.")
@@ -432,7 +439,7 @@ def stage_generated(
                         ),
                         f"{credential_id}.png",
                     )
-            native_qr_used = canva_client.export_design_to_pdf(
+            canva_client.export_design_to_pdf(
                 template_value,
                 student.name,
                 output,
@@ -454,14 +461,7 @@ def stage_generated(
             working_copy.unlink(missing_ok=True)
 
         if credentials_enabled:
-            attach_credential(
-                credential_row,
-                output,
-                settings,
-                rows,
-                indexes,
-                draw_qr=not (template_path is None and native_qr_used),
-            )
+            attach_credential(credential_row, output, settings, rows, indexes)
 
         drive_file_id = archive_pdf(services.drive, output)
         if template_path is None and not drive_file_id:

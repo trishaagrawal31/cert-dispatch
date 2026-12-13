@@ -121,6 +121,66 @@ class CanvaExportTests(unittest.TestCase):
 
         self.assertEqual(fields, {"STUDENT_NAME", "CREDENTIAL_ID", "QR_CODE"})
 
+    def test_autofill_submits_the_uploaded_asset_to_the_qr_code_field(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as temporary_directory,
+            patch.object(
+                self.client,
+                "_api_request",
+                side_effect=[
+                    {"job": {"id": "autofill-job"}},
+                    {"job": {"id": "export-job"}},
+                ],
+            ) as api_request,
+            patch.object(
+                self.client,
+                "_poll_job",
+                side_effect=[
+                    {"result": {"design": {"id": "generated-design"}}},
+                    {"urls": ["https://download.example/certificate.pdf"]},
+                ],
+            ),
+            patch(
+                "cert_dispatch.canva.urlopen",
+                return_value=BytesIO(b"%PDF-1.7 test"),
+            ),
+        ):
+            output = Path(temporary_directory) / "certificate.pdf"
+            native_qr_used = self.client.export_design_to_pdf(
+                "template-design",
+                "Student Example",
+                output,
+                credential_id="ARC-2026-7K3QX9",
+                qr_asset_id="uploaded-qr-asset",
+            )
+
+        self.assertTrue(native_qr_used)
+        self.assertEqual(
+            api_request.call_args_list[0].args[1:],
+            (
+                "POST",
+                "autofills",
+                {
+                    "type": "create_from_design",
+                    "design_id": "template-design",
+                    "data": {
+                        "STUDENT_NAME": {
+                            "type": "text",
+                            "text": "Student Example",
+                        },
+                        "CREDENTIAL_ID": {
+                            "type": "text",
+                            "text": "ARC-2026-7K3QX9",
+                        },
+                        "QR_CODE": {
+                            "type": "image",
+                            "asset_id": "uploaded-qr-asset",
+                        },
+                    },
+                },
+            ),
+        )
+
     def test_upload_image_asset_sends_bytes_and_polls_until_success(self) -> None:
         with (
             patch(

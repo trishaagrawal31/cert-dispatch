@@ -95,13 +95,11 @@ def stamp_pdf(
     pad_mm: float = 1.5,
     page_index: int = 0,
     qr_color: str = "WHITE",
-    draw_qr: bool = True,
 ) -> None:
-    """Make the QR area on one PDF page link to its verification URL.
+    """Overlay a QR and clickable verification link onto one PDF page.
 
     x_mm / y_mm anchor the lower-left of the old white-tile placement area;
     pad_mm keeps the QR in its existing position while leaving the page visible.
-    Set draw_qr=False when a template already contains its own QR image.
     """
     reader = PdfReader(str(src))
     page = reader.pages[page_index]
@@ -111,27 +109,24 @@ def stamp_pdf(
     qr_left = (x_mm + pad_mm) * mm
     qr_bottom = (y_mm + pad_mm) * mm
     qr_size = size_mm * mm
-    overlay_page = None
-    if draw_qr:
-        overlay_buf = io.BytesIO()
-        c = canvas.Canvas(overlay_buf, pagesize=(w, h))
-        c.drawImage(
-            ImageReader(io.BytesIO(make_qr_png(url, foreground_color=qr_color))),
-            qr_left,
-            qr_bottom,
-            qr_size,
-            qr_size,
-            mask="auto",
-        )
-        c.save()
-        overlay_buf.seek(0)
-        overlay_page = PdfReader(overlay_buf).pages[0]
+    overlay_buf = io.BytesIO()
+    c = canvas.Canvas(overlay_buf, pagesize=(w, h))
+    c.drawImage(
+        ImageReader(io.BytesIO(make_qr_png(url, foreground_color=qr_color))),
+        qr_left,
+        qr_bottom,
+        qr_size,
+        qr_size,
+        mask="auto",
+    )
+    c.save()
+    overlay_buf.seek(0)
+    overlay_page = PdfReader(overlay_buf).pages[0]
 
     writer = PdfWriter()
     for p in reader.pages:
         writer.add_page(p)
-    if overlay_page is not None:
-        writer.pages[page_index].merge_page(overlay_page)
+    writer.pages[page_index].merge_page(overlay_page)
     writer.add_annotation(
         page_index,
         Link(

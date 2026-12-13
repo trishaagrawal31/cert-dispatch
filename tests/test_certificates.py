@@ -324,8 +324,7 @@ class CredentialStagingTests(unittest.TestCase):
 
                 def stamp(*_args: object, **kwargs: object) -> None:
                     self.assertEqual(kwargs["qr_color"], "BLACK")
-                    self.assertEqual(kwargs["draw_qr"], not native_qr)
-                    events.append("stamp-and-link" if kwargs["draw_qr"] else "link-only")
+                    events.append("stamp-and-link")
 
                 def archive(_drive: object, _pdf_path: Path) -> str:
                     events.append("archive")
@@ -366,7 +365,7 @@ class CredentialStagingTests(unittest.TestCase):
                     }
                     self.assertEqual(qr_image.getpixel((0, 0))[3], 0)
                     self.assertEqual(qr_colors, {(0, 0, 0)})
-                    self.assertEqual(events, ["link-only", "archive"])
+                    self.assertEqual(events, ["stamp-and-link", "archive"])
                 else:
                     canva_client.upload_image_asset.assert_not_called()
                     self.assertEqual(events, ["stamp-and-link", "archive"])
