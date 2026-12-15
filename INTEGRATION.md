@@ -85,7 +85,7 @@ Notes:
 
 Deploy this repository to Vercel using the repository root. Vercel serves
 `index.html` and deploys `api/verify.js` at `/api/verify`. Run
-`neon-api/schema.sql` in Neon as the database owner, then configure Vercel's
+`schema.sql` in Neon as the database owner, then configure Vercel's
 Production `DATABASE_URL` with the restricted read-only role connection string
 created by that script. Do not expose the database URL in browser code.
 

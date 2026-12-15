@@ -134,7 +134,7 @@ PostgreSQL connection string into `DATABASE_URL` in your local `.env`, then run
 `cert-dispatch init` if you have not already. The app creates its archive table
 automatically. `init` itself does not require a database. The Vercel verification
 endpoint also reads Neon, using a restricted read-only role and the public
-credential view described in `neon-api/schema.sql`.
+credential view described in `schema.sql`.
 
 Each student row has a stable `Record ID`. The archive keeps a full row snapshot,
 including custom columns, and automatically appends rows that exist in the
@@ -243,7 +243,7 @@ Deploy this repository to Vercel with the repository root as the project root.
 Vercel serves `index.html` and deploys `api/verify.js` as the same-origin
 `/api/verify` endpoint. Set the Vercel project environment variable
 `DATABASE_URL` to the Neon connection string for the restricted verification
-reader role described in `neon-api/schema.sql` (do not use the local app's
+reader role described in `schema.sql` (do not use the local app's
 database-owner connection string). Run that SQL once in Neon as the database
 owner to create the public view and grant the reader role access. Add
 `DATABASE_URL` in Vercel's Production environment and redeploy after setting it.
