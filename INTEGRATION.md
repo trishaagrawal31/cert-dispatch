@@ -83,9 +83,8 @@ Notes:
 
 ## 4. Host the verification page and API on Vercel
 
-Copy the contents of `verification-site/` into a separate GitHub repository.
-Import that repository into Vercel using the **Other** framework preset and
-leave its Root Directory at the repository root. Vercel serves `index.html` and
+Import this repository into Vercel using the **Other** framework preset and set
+its Root Directory to `verification-site`. Vercel serves `index.html` and
 deploys `api/verify.js` at `/api/verify`. Run `verification-site/schema.sql` in
 Neon as the database owner, then configure Vercel's
 Production `DATABASE_URL` with the restricted read-only role connection string

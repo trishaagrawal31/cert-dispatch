@@ -45,6 +45,8 @@ verification-site/       Standalone Vercel project for public verification
   api/verify.js          Vercel endpoint that checks credential status in Neon
   api/verify.test.js     Focused endpoint tests
   schema.sql             Neon setup for the public verification view
+  airc-alternate.png     Dark-theme logo and favicon
+  Logo.png               Light-theme logo and favicon
   package.json            Site runtime dependency and test command
   package-lock.json       Locked Vercel runtime dependency
   README.md               Standalone deployment instructions
@@ -244,9 +246,8 @@ With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID 
 
 Canva Autofill accepts image and text data, but this integration has no per-student hyperlink field. A link can be added manually in Canva, but it would be static across generated certificates. The app adds the unique per-student clickable link to the exported PDF; this does not change the Canva design itself.
 
-Deploy the contents of `verification-site/` from a separate GitHub repository.
-In Vercel, import that repository with the **Other** framework preset and keep
-the Root Directory at the repository root. Set the Vercel project's
+Deploy this repository in Vercel with the **Other** framework preset and set
+the Root Directory to `verification-site`. Set the Vercel project's
 `DATABASE_URL` to the Neon connection string for the restricted verification
 reader role described in `verification-site/schema.sql` (do not use the local
 app's database-owner connection string). Run that SQL once in Neon as the

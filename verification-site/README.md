@@ -1,8 +1,9 @@
 # Certificate Verification Site
 
-This folder is a standalone Vercel project. Copy its contents into a separate
-GitHub repository, then import that repository into Vercel. The site uses the
-same-origin `/api/verify` function to check certificate status in Neon.
+This folder is an independent Vercel project inside the certificate-sender
+repository. Import that repository into Vercel and set the project's Root
+Directory to `verification-site`. The site uses the same-origin `/api/verify`
+function to check certificate status in Neon.
 
 ## Neon setup
 
@@ -17,11 +18,10 @@ owner connection string in the local certificate-sender `.env` file.
 
 ## Deploy on Vercel
 
-1. Create a separate GitHub repository and copy the contents of this folder to
-   its root.
-2. In Vercel, choose **Add New → Project**, import the new repository, and set
-   the **Framework Preset** to **Other**. Leave the Root Directory at the
-   repository root and leave Build and Output Directory overrides unset.
+1. In Vercel, choose **Add New → Project** and import the certificate-sender
+   repository.
+2. Set **Framework Preset** to **Other** and **Root Directory** to
+   `verification-site`. Leave Build and Output Directory overrides unset.
 3. In the project's **Settings → Environment Variables**, add
    `DATABASE_URL` with the Neon reader-role connection string for the
    **Production** environment.
