@@ -30,10 +30,6 @@
       --warning-bg: #fff3e8;
       --shadow: 0 24px 70px rgba(27, 38, 49, 0.1);
       --glow: rgba(232, 121, 46, 0.09);
-      --bot-surface: #fff1e5;
-      --bot-stroke: #8e4d27;
-      --bot-eye: #29231f;
-      --bot-accent: #d96824;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -55,10 +51,6 @@
         --warning-bg: #3a291d;
         --shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
         --glow: rgba(238, 135, 68, 0.11);
-        --bot-surface: #30251f;
-        --bot-stroke: #ffc08f;
-        --bot-eye: #fff4e9;
-        --bot-accent: #ff9a58;
       }
     }
 
@@ -99,44 +91,10 @@
 
     .brand-logo {
       display: block;
-      width: 146px;
+      width: 164px;
       max-width: 62%;
       height: auto;
       object-fit: contain;
-    }
-
-    .hero {
-      display: flex;
-      align-items: center;
-      gap: 18px;
-      margin-top: 2px;
-    }
-
-    .mascot {
-      display: grid;
-      width: 70px;
-      height: 70px;
-      flex: none;
-      place-items: center;
-      border: 1px solid color-mix(in srgb, var(--bot-stroke) 24%, transparent);
-      border-radius: 22px;
-      background: var(--bot-surface);
-      transform: rotate(-4deg);
-      transition: transform 180ms ease;
-    }
-
-    .mascot:hover {
-      transform: rotate(4deg) translateY(-2px);
-    }
-
-    .mascot svg {
-      display: block;
-      width: 58px;
-      height: 58px;
-    }
-
-    .hero-copy {
-      min-width: 0;
     }
 
     h1 {
@@ -145,13 +103,16 @@
       font-weight: 600;
       letter-spacing: -0.035em;
       line-height: 1.15;
+      text-align: center;
     }
 
     .intro {
-      margin: 7px 0 0;
+      max-width: 390px;
+      margin: 12px auto 0;
       color: var(--muted);
-      font-size: 14px;
-      line-height: 1.5;
+      font-size: 15px;
+      line-height: 1.6;
+      text-align: center;
     }
 
     form {
@@ -319,27 +280,12 @@
         border-radius: 18px;
       }
 
-      .hero {
-        gap: 12px;
-      }
-
-      .mascot {
-        width: 58px;
-        height: 58px;
-        border-radius: 18px;
-      }
-
-      .mascot svg {
-        width: 49px;
-        height: 49px;
-      }
-
       h1 {
         font-size: clamp(24px, 7vw, 30px);
       }
 
       .intro {
-        font-size: 13px;
+        font-size: 14px;
       }
 
       .field-row {
@@ -368,26 +314,8 @@
         <source srcset="Logo.png" media="(prefers-color-scheme: light)">
         <img class="brand-logo" src="airc-alternate.png" alt="AI &amp; Robotics Center at Rochester Institute of Technology of Dubai">
       </picture>
-      <div class="hero">
-        <div class="mascot" aria-hidden="true">
-          <svg viewBox="0 0 72 72" fill="none">
-            <path d="M36 13V8" stroke="var(--bot-stroke)" stroke-width="3" stroke-linecap="round"/>
-            <circle cx="36" cy="7" r="4" fill="var(--bot-accent)"/>
-            <rect x="7" y="21" width="58" height="42" rx="15" fill="var(--surface)" stroke="var(--bot-stroke)" stroke-width="2.5"/>
-            <rect x="2.5" y="34" width="5" height="13" rx="2.5" fill="var(--bot-accent)"/>
-            <rect x="64.5" y="34" width="5" height="13" rx="2.5" fill="var(--bot-accent)"/>
-            <circle cx="25" cy="39" r="3.2" fill="var(--bot-eye)"/>
-            <circle cx="47" cy="39" r="3.2" fill="var(--bot-eye)"/>
-            <path d="M29 49c2 3 4.3 4.5 7 4.5s5-1.5 7-4.5" stroke="var(--bot-accent)" stroke-width="2.6" stroke-linecap="round"/>
-            <circle cx="17.5" cy="47" r="2" fill="var(--bot-accent)" opacity=".55"/>
-            <circle cx="54.5" cy="47" r="2" fill="var(--bot-accent)" opacity=".55"/>
-          </svg>
-        </div>
-        <div class="hero-copy">
-          <h1>Certificate check</h1>
-          <p class="intro">One little check for a big achievement.</p>
-        </div>
-      </div>
+      <h1>Certificate verification</h1>
+      <p class="intro">Enter the ID printed on your certificate to check its status.</p>
     </header>
 
     <form id="f">
