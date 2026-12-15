@@ -27,8 +27,12 @@ owner connection string in the local certificate-sender `.env` file.
    **Production** environment.
 4. Deploy or redeploy the project. Its production domain serves `index.html`
    and the `/api/verify` endpoint.
-5. Set the Google Sheet's `VERIFY_BASE_URL` setting to that exact production
-   domain. Existing Sheet settings must be updated manually.
+5. If already-issued certificates point to an existing verification domain,
+   attach that same domain to this Vercel project (**Settings → Domains**).
+   Remove it from the previous Vercel project first if necessary; existing QR
+   codes keep their original URL.
+6. Set the Google Sheet's `VERIFY_BASE_URL` setting to the production domain.
+   Existing Sheet settings must be updated manually.
 
 For local checks, run `npm install` and `npm test` from this folder. Never put
 `DATABASE_URL` in browser code or commit it to the repository.
