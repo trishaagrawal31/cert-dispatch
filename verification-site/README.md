@@ -1,0 +1,34 @@
+# Certificate Verification Site
+
+This folder is a standalone Vercel project. Copy its contents into a separate
+GitHub repository, then import that repository into Vercel. The site uses the
+same-origin `/api/verify` function to check certificate status in Neon.
+
+## Neon setup
+
+If the verification view and reader role have not been created yet, run
+`schema.sql` in the Neon SQL Editor as the database owner. Replace
+`REPLACE_WITH_STRONG_PASSWORD` with a unique password before running it. If the
+role already exists, do not rerun the `CREATE ROLE` statement; use the existing
+reader role's connection string.
+
+Only the reader-role connection string belongs in Vercel. Keep the database
+owner connection string in the local certificate-sender `.env` file.
+
+## Deploy on Vercel
+
+1. Create a separate GitHub repository and copy the contents of this folder to
+   its root.
+2. In Vercel, choose **Add New → Project**, import the new repository, and set
+   the **Framework Preset** to **Other**. Leave the Root Directory at the
+   repository root and leave Build and Output Directory overrides unset.
+3. In the project's **Settings → Environment Variables**, add
+   `DATABASE_URL` with the Neon reader-role connection string for the
+   **Production** environment.
+4. Deploy or redeploy the project. Its production domain serves `index.html`
+   and the `/api/verify` endpoint.
+5. Set the Google Sheet's `VERIFY_BASE_URL` setting to that exact production
+   domain. Existing Sheet settings must be updated manually.
+
+For local checks, run `npm install` and `npm test` from this folder. Never put
+`DATABASE_URL` in browser code or commit it to the repository.
