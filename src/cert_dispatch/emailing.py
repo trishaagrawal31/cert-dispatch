@@ -129,7 +129,9 @@ def _build_email_message(
     if cc_recipients:
         message["Cc"] = ", ".join(cc_recipients)
 
-    logo_content_id = make_msgid() if logo else ""
+    logo_content_id = (
+        make_msgid(domain=sender.rsplit("@", maxsplit=1)[-1]) if logo else ""
+    )
     body = _render_email_template(
         body_template,
         student,
@@ -172,6 +174,7 @@ def _build_email_message(
             maintype="image",
             subtype=logo[1],
             cid=logo_content_id,
+            filename=f"airc-logo.{logo[1]}",
             disposition="inline",
         )
 

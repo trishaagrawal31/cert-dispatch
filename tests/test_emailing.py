@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from googleapiclient.errors import HttpError
 
 from cert_dispatch.emailing import (
+    _build_email_message,
     _certificate_bytes,
     _render_email_template,
     _update_gmail_draft,
@@ -63,6 +64,44 @@ class EmailTemplateTests(unittest.TestCase):
             ),
             "Hi there,",
         )
+
+
+class InlineLogoTests(unittest.TestCase):
+    def test_logo_cid_matches_an_inline_image_part_with_filename(self) -> None:
+        student = Student(
+            row_number=2,
+            values={
+                "student name": "Trisha Agrawal",
+                "email": "trisha@example.com",
+                "course": "Robotics",
+                "status": "Approved",
+            },
+        )
+        logo_bytes = b"png logo data"
+        message = _build_email_message(
+            "sender@example.com",
+            student,
+            "Certificate",
+            "Hi {{Student Name}}",
+            b"%PDF-1.7",
+            logo=(logo_bytes, "png"),
+        )
+
+        html_part = next(
+            part for part in message.walk() if part.get_content_type() == "text/html"
+        )
+        image_parts = [
+            part for part in message.walk() if part.get_content_maintype() == "image"
+        ]
+
+        self.assertEqual(len(image_parts), 1)
+        image_part = image_parts[0]
+        content_id = image_part["Content-ID"].strip("<>")
+        self.assertTrue(content_id.endswith("@example.com"))
+        self.assertIn(f'src="cid:{content_id}"', html_part.get_content())
+        self.assertEqual(image_part.get_content_disposition(), "inline")
+        self.assertEqual(image_part.get_filename(), "airc-logo.png")
+        self.assertEqual(image_part.get_content(), logo_bytes)
 
 
 class DriveCertificateFetchTests(unittest.TestCase):
