@@ -6,8 +6,11 @@
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex">
   <title>Certificate verification · AI &amp; Robotics Center</title>
-  <link rel="icon" type="image/png" href="airc-alternate.png" media="(prefers-color-scheme: dark)">
-  <link rel="icon" type="image/png" href="Logo.png" media="(prefers-color-scheme: light)">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="icon" type="image/png" sizes="128x128" href="favicon-dark.png" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" sizes="128x128" href="favicon-light.png" media="(prefers-color-scheme: light)">
   <style>
     :root {
       color-scheme: light;
@@ -65,7 +68,7 @@
         radial-gradient(ellipse at 50% 0, var(--glow), transparent 58%),
         var(--page);
       color: var(--ink);
-      font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: "Space Grotesk", Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
       text-rendering: optimizeLegibility;
@@ -94,32 +97,10 @@
       object-fit: contain;
     }
 
-    .eyebrow {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      margin: 0 0 12px;
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.14em;
-      text-align: center;
-      text-transform: uppercase;
-    }
-
-    .eyebrow::before {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--accent);
-      content: "";
-    }
-
     h1 {
       margin: 0;
       font-size: clamp(30px, 6vw, 38px);
-      font-weight: 650;
+      font-weight: 600;
       letter-spacing: -0.035em;
       line-height: 1.15;
       text-align: center;
@@ -142,7 +123,7 @@
       display: block;
       margin-bottom: 9px;
       font-size: 14px;
-      font-weight: 650;
+      font-weight: 600;
     }
 
     .field-row {
@@ -166,7 +147,7 @@
       background: var(--field);
       color: var(--ink);
       font-size: 15px;
-      letter-spacing: 0.015em;
+      letter-spacing: 0.035em;
       text-transform: uppercase;
       transition: border-color 140ms ease, box-shadow 140ms ease;
     }
@@ -325,7 +306,6 @@
         <source srcset="Logo.png" media="(prefers-color-scheme: light)">
         <img class="brand-logo" src="airc-alternate.png" alt="AI &amp; Robotics Center at Rochester Institute of Technology of Dubai">
       </picture>
-      <p class="eyebrow">AI &amp; Robotics Center</p>
       <h1>Certificate verification</h1>
       <p class="intro">Confirm an issued credential without exposing holder details.</p>
     </header>

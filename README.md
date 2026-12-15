@@ -47,6 +47,8 @@ verification-site/       Standalone Vercel project for public verification
   schema.sql             Neon setup for the public verification view
   airc-alternate.png     Dark-theme logo and favicon
   Logo.png               Light-theme logo and favicon
+  favicon-dark.png       Cropped high-contrast dark favicon
+  favicon-light.png      Cropped high-contrast light favicon
   package.json            Site runtime dependency and test command
   package-lock.json       Locked Vercel runtime dependency
   README.md               Standalone deployment instructions

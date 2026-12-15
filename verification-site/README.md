@@ -3,7 +3,8 @@
 This folder is an independent Vercel project inside the certificate-sender
 repository. Import that repository into Vercel and set the project's Root
 Directory to `verification-site`. The site uses the same-origin `/api/verify`
-function to check certificate status in Neon.
+function to check certificate status in Neon. Its typography uses Space
+Grotesk, and its logo and favicon adapt to the device's light or dark theme.
 
 ## Neon setup
 
