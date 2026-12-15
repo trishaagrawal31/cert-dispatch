@@ -265,7 +265,7 @@ student details and only includes sent or revoked credentials. Verification is
 live from Neon, so no registry file needs to be generated or pushed after sends
 or revocations.
 
-New credential IDs have a 26-character random suffix (about 130 bits of entropy). Existing IDs are reused when restaging so that already-issued certificates remain valid; IDs created by earlier versions are not upgraded automatically. To revoke a sent credential, change its `Sent Log` row `Status` to exactly `Revoked`; Neon-backed verification reflects the change immediately. Revoked rows are not staged, drafted, or sent. Existing `Students` rows marked `Revoked` are transferred to `Sent Log` on the next command. The public site reveals only whether an ID is valid or revoked; verify the holder's identity separately. Existing rows already marked `Sent` when the Sent Log feature is added are left in `Students`; future successful sends go to `Sent Log`.
+New credential IDs use a 16-character random suffix (about 80 bits of entropy) and no year, for example `ARC-7K3QX9M2V8HJ4PWT`. Existing IDs are reused when restaging so that already-issued certificates remain valid; previously generated IDs are not shortened or changed. To revoke a sent credential, change its `Sent Log` row `Status` to exactly `Revoked`; Neon-backed verification reflects the change immediately. Revoked rows are not staged, drafted, or sent. Existing `Students` rows marked `Revoked` are transferred to `Sent Log` on the next command. The public site reveals only whether an ID is valid or revoked; verify the holder's identity separately. Existing rows already marked `Sent` when the Sent Log feature is added are left in `Students`; future successful sends go to `Sent Log`.
 
 ## Troubleshooting
 

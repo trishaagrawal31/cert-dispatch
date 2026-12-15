@@ -22,12 +22,12 @@ class CredentialUtilityTests(unittest.TestCase):
     def test_credential_ids_match_format_and_avoid_existing_ids(self) -> None:
         with patch(
             "cert_dispatch.credentials.secrets.choice",
-            side_effect=["A"] * 52 + ["B"] * 26,
+            side_effect=["A"] * 16 + ["B"] * 16,
         ):
             first = new_credential_id("arc", [])
             second = new_credential_id("ARC", [first.lower()])
 
-        pattern = r"^ARC-\d{4}-[0-9A-HJKMNP-TV-Z]{26}$"
+        pattern = r"^ARC-[0-9A-HJKMNP-TV-Z]{16}$"
         self.assertRegex(first, pattern)
         self.assertRegex(second, pattern)
         self.assertNotEqual(first, second)

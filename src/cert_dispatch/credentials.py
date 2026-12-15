@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import io
 import secrets
-from datetime import datetime, timezone
 from typing import Iterable
 
 import qrcode
@@ -21,16 +20,15 @@ from reportlab.pdfgen import canvas
 
 # Crockford base32 without I, L, O, U: easy to read aloud and type, no 0/O mix-ups.
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-_SUFFIX_LENGTH = 26
+_SUFFIX_LENGTH = 16
 
 
 def new_credential_id(prefix: str, existing: Iterable[str]) -> str:
-    """Return a unique ID with 130 random bits, such as ARC-2026-<26 chars>."""
+    """Return a unique ID with 80 random bits, such as ARC-<16 chars>."""
     taken = {e.strip().upper() for e in existing if e}
-    year = datetime.now(timezone.utc).year
     while True:
         suffix = "".join(secrets.choice(_ALPHABET) for _ in range(_SUFFIX_LENGTH))
-        cid = f"{prefix.strip().upper()}-{year}-{suffix}"
+        cid = f"{prefix.strip().upper()}-{suffix}"
         if cid not in taken:
             return cid
 

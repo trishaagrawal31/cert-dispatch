@@ -98,7 +98,7 @@ registry generation or redeployment is needed after a send or revocation.
 
 ## Privacy, by design
 
-- **High-entropy IDs.** New IDs use a 26-character random suffix (`ARC-2026-<26 chars>`, about 130 bits), making guessing infeasible. Previously issued IDs are kept unchanged so printed certificates continue to verify.
+- **High-entropy IDs.** New IDs use a 16-character random suffix (`ARC-<16 chars>`, about 80 bits) without a year. Previously issued IDs are kept unchanged so printed certificates continue to verify.
 - **Transparent QR images.** QR modules default to white for dark designs; set the `QR_COLOR` Sheet setting to `BLACK` for light designs. The QR background remains transparent.
 - **No student details in the public response.** Only a SHA-256 hash is sent to the API, which returns `valid`, `revoked`, or `not_found`; it never returns names, workshops, issue dates, or contact details.
 - **No holder identification.** The page verifies that an ID was issued, but the verifier must confirm the holder's identity separately. Legacy short IDs may still reveal validity status if guessed, but no personal details are exposed.
