@@ -46,14 +46,6 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let registry = null;
-
-async function loadRegistry() {
-  if (registry) return registry;
-  const res = await fetch('registry.json', { cache: 'no-store' });
-  if (!res.ok) throw new Error('registry');
-  return (registry = await res.json());
-}
 
 async function sha256(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -67,18 +59,27 @@ async function check(raw) {
   const out = $('result');
   if (!id) { out.innerHTML = ''; return; }
   out.textContent = 'Checking…';
-  let reg;
-  try { reg = await loadRegistry(); }
-  catch { out.innerHTML = '<p class="status warn">The certificate register couldn’t be loaded. Refresh the page to try again.</p>'; return; }
-  const rec = reg.records[await sha256(id)];
-  if (!rec) {
-    out.innerHTML = `<p class="status warn">No certificate matches ${esc(id)}.</p><p style="color:var(--muted)">Check the ID for typos. If it’s correct, this certificate wasn’t issued by the Center.</p>`;
-    return;
+  try {
+    const hash = await sha256(id);
+    const response = await fetch(`/api/verify?hash=${encodeURIComponent(hash)}`, {
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error('verification_unavailable');
+    const result = await response.json();
+    if (result.status === 'not_found') {
+      out.innerHTML = `<p class="status warn">No certificate matches ${esc(id)}.</p><p style="color:var(--muted)">Check the ID for typos. If it’s correct, this certificate wasn’t issued by the Center.</p>`;
+      return;
+    }
+    if (result.status !== 'valid' && result.status !== 'revoked') {
+      throw new Error('invalid_verification_response');
+    }
+    const revoked = result.status === 'revoked';
+    out.innerHTML = `
+      <p class="status ${revoked ? 'warn' : 'ok'}">${revoked ? 'This credential has been revoked' : '✓ Valid credential'}</p>
+      <p style="color:var(--muted)">${revoked ? 'This credential is no longer valid.' : 'The ID matches an issued credential. Confirm the holder’s identity separately.'}</p>`;
+  } catch {
+    out.innerHTML = '<p class="status warn">The verification service is unavailable. Please try again later.</p>';
   }
-  const revoked = rec.status === 'revoked';
-  out.innerHTML = `
-    <p class="status ${revoked ? 'warn' : 'ok'}">${revoked ? 'This credential has been revoked' : '✓ Valid credential'}</p>
-    <p style="color:var(--muted)">${revoked ? 'This credential is no longer valid.' : 'The ID matches an issued credential. Confirm the holder’s identity separately.'}</p>`;
 }
 
 $('f').addEventListener('submit', (e) => {

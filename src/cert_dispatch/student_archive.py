@@ -18,7 +18,7 @@ def _database_url() -> str:
     if not database_url:
         raise ValueError(
             "Set DATABASE_URL to the Neon PostgreSQL connection string before using "
-            "stage, draft, send, or publish-registry."
+            "stage, draft, or send."
         )
     return database_url
 

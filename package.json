@@ -1,0 +1,11 @@
+{
+  "name": "cert-dispatch-verification-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test api/verify.test.js"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2"
+  }
+}

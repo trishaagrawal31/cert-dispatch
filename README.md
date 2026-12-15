@@ -34,23 +34,24 @@ src/
     emailing.py         Gmail messages, drafts, and sending
     google_services.py  Google authentication, Sheets, and Drive
     canva.py            Canva OAuth and Autofill integration
-    credentials.py      Credential IDs, QR stamping, and registry generation
+    credentials.py      Credential IDs and QR stamping
     student_archive.py Neon-backed Students row recovery
     cli.py              Command dispatch
     config.py           CLI arguments and local configuration
     models.py           Shared data structures and defaults
     utils.py            Shared helpers
-index.html               GitHub Pages credential verification page
+index.html               Vercel-hosted credential verification page
+api/verify.js            Vercel endpoint that checks credential status in Neon
 airc-alternate.png       AIRC alternate logo used by the page
 tests/                  Automated unit tests
 pyproject.toml          Package metadata and CLI entry point
 requirements.txt        Runtime dependencies
 ```
 
-After installing the project, use concise commands such as `cert-dispatch draft`,
-`cert-dispatch stage`, and `cert-dispatch publish-registry`. You can also use
+After installing the project, use concise commands such as `cert-dispatch draft`
+and `cert-dispatch stage`. You can also use
 `python -m cert_dispatch draft`. The legacy `--draft`, `--stage`,
-`--delete-drafts`, and `--publish-registry` forms remain supported.
+and `--delete-drafts` forms remain supported.
 
 Run the test suite from the project directory:
 
@@ -116,7 +117,7 @@ Add a row per student. To stage a student, leave `Status` blank or set it to `Pe
 | `EMAIL_CC` | Blank | Optional comma-separated CC addresses included on every email |
 | `CREDENTIALS_ENABLED` | `TRUE` | `TRUE`, `FALSE` |
 | `CREDENTIAL_PREFIX` | `ARC` | Prefix for generated credential IDs |
-| `VERIFY_BASE_URL` | `https://trishaagrawal31.github.io/cert-dispatch` | Public verification site URL |
+| `VERIFY_BASE_URL` | Set this to your Vercel production URL | Public verification site URL |
 | `QR_X_MM` | `221.5` | QR placement area's left-edge anchor in mm from the page's left edge |
 | `QR_Y_MM` | `20.5` | QR placement area's lower-edge anchor; Canva uses the page's top edge, local PDFs use the bottom edge |
 | `QR_SIZE_MM` | `17` | QR image size in mm |
@@ -128,10 +129,12 @@ The signature name is bold and orange at 14 px, the title is bold, and the signa
 ## Neon row recovery
 
 The Students tab is automatically backed up to a Neon PostgreSQL database before
-`stage`, `draft`, `send`, and `publish-registry` process its rows. Create a Neon
-project, copy its PostgreSQL connection string into `DATABASE_URL` in your local
-`.env`, then run `cert-dispatch init` if you have not already. The app creates
-its archive table automatically. `init` itself does not require a database.
+`stage`, `draft`, and `send` process its rows. Create a Neon project, copy its
+PostgreSQL connection string into `DATABASE_URL` in your local `.env`, then run
+`cert-dispatch init` if you have not already. The app creates its archive table
+automatically. `init` itself does not require a database. The Vercel verification
+endpoint also reads Neon, using a restricted read-only role and the public
+credential view described in `neon-api/schema.sql`.
 
 Each student row has a stable `Record ID`. The archive keeps a full row snapshot,
 including custom columns, and automatically appends rows that exist in the
@@ -236,20 +239,25 @@ With `CREDENTIALS_ENABLED=TRUE`, staging assigns each certificate a reusable ID 
 
 Canva Autofill accepts image and text data, but this integration has no per-student hyperlink field. A link can be added manually in Canva, but it would be static across generated certificates. The app adds the unique per-student clickable link to the exported PDF; this does not change the Canva design itself.
 
-To publish the verification page from this repository:
+Deploy this repository to Vercel with the repository root as the project root.
+Vercel serves `index.html` and deploys `api/verify.js` as the same-origin
+`/api/verify` endpoint. Set the Vercel project environment variable
+`DATABASE_URL` to the Neon connection string for the restricted verification
+reader role described in `neon-api/schema.sql` (do not use the local app's
+database-owner connection string). Run that SQL once in Neon as the database
+owner to create the public view and grant the reader role access. Add
+`DATABASE_URL` in Vercel's Production environment and redeploy after setting it.
 
-1. In GitHub, open **Settings → Pages**, choose **Deploy from a branch**, and select `main` / root. The site's URL is `https://trishaagrawal31.github.io/cert-dispatch`; set the `VERIFY_BASE_URL` value in the Google Sheet's `Settings` tab to this URL.
-2. Leave `VERIFY_SITE_DIR` unset (or set it to `.`) so the registry is written to this repository's root beside `index.html`.
-3. After sending certificates, run:
+Set `VERIFY_BASE_URL` in the Google Sheet's `Settings` tab to the exact Vercel
+production URL shown in the Vercel project (for example,
+`https://your-project.vercel.app`). The public page hashes the entered
+credential ID in the browser and sends only that hash to `/api/verify`. The
+endpoint returns only `valid`, `revoked`, or `not_found`; the Neon view excludes
+student details and only includes sent or revoked credentials. Verification is
+live from Neon, so no registry file needs to be generated or pushed after sends
+or revocations.
 
-   ```powershell
-   cert-dispatch publish-registry
-   ```
-
-   The command reads the Students and Sent Log tabs and writes `registry.json` into the repository root. Only `Sent` and `Revoked` credentials are included; registry keys are SHA-256 hashes of IDs and public records contain only validity status, never recipient names, courses, issue dates, or contact details. The page confirms an ID but does not identify its holder.
-4. Commit and push `registry.json` after each send or revocation so GitHub Pages serves the latest registry. The page files are already at the repository root.
-
-New credential IDs have a 26-character random suffix (about 130 bits of entropy). Existing IDs are reused when restaging so that already-issued certificates remain valid; IDs created by earlier versions are not upgraded automatically. To revoke a sent credential, change its `Sent Log` row `Status` to exactly `Revoked`, then run `cert-dispatch publish-registry` and push the updated registry. Revoked rows are not staged, drafted, or sent. Existing `Students` rows marked `Revoked` are transferred to `Sent Log` on the next command. The public site reveals only whether an ID is valid or revoked; verify the holder's identity separately. Existing rows already marked `Sent` when the Sent Log feature is added are left in `Students`; future successful sends go to `Sent Log`.
+New credential IDs have a 26-character random suffix (about 130 bits of entropy). Existing IDs are reused when restaging so that already-issued certificates remain valid; IDs created by earlier versions are not upgraded automatically. To revoke a sent credential, change its `Sent Log` row `Status` to exactly `Revoked`; Neon-backed verification reflects the change immediately. Revoked rows are not staged, drafted, or sent. Existing `Students` rows marked `Revoked` are transferred to `Sent Log` on the next command. The public site reveals only whether an ID is valid or revoked; verify the holder's identity separately. Existing rows already marked `Sent` when the Sent Log feature is added are left in `Students`; future successful sends go to `Sent Log`.
 
 ## Troubleshooting
 

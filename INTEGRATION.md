@@ -1,9 +1,9 @@
 # Adding verifiable QR credentials to Certificate Automation Control Center
 
-New pieces:
+Integration notes:
 
-- `src/cert_dispatch/credentials.py`: drop into your package as-is.
-- `verify-site/index.html`: the public verification page (host free on GitHub Pages).
+- `src/cert_dispatch/credentials.py`: local credential ID and QR generation.
+- `index.html` and `api/verify.js`: the Vercel-hosted public verification page and Neon API.
 
 ## 1. Dependencies
 
@@ -34,7 +34,7 @@ Add default settings (`cert-dispatch init` will add only the missing ones):
 DEFAULT_SETTINGS.update({
     "CREDENTIALS_ENABLED": "TRUE",
     "CREDENTIAL_PREFIX": "ARC",
-    "VERIFY_BASE_URL": "https://<your-github-user>.github.io/airc-verify",
+    "VERIFY_BASE_URL": "https://cert-dispatch.vercel.app",
     # Where the transparent QR placement area goes, in mm from the page's bottom-left.
     # These defaults sit over the QR spot on the A4-landscape design.
     "QR_X_MM": "221.5",
@@ -81,33 +81,25 @@ Notes:
 - **Image certificates** (PNG/JPEG in `MATCH_EXISTING`) need converting to PDF before stamping. Pillow's `img.convert("RGB").save(path, "PDF")` works.
 - **Drive archive copies:** upload *after* stamping, so the archived PDF has the QR too.
 
-## 4. New command: `cert-dispatch publish-registry` (`cli.py`)
+## 4. Host the verification page and API on Vercel
 
-```python
-from pathlib import Path
-from .credentials import build_registry
+Deploy this repository to Vercel using the repository root. Vercel serves
+`index.html` and deploys `api/verify.js` at `/api/verify`. Run
+`neon-api/schema.sql` in Neon as the database owner, then configure Vercel's
+Production `DATABASE_URL` with the restricted read-only role connection string
+created by that script. Do not expose the database URL in browser code.
 
-def cmd_publish_registry(args, sheets):
-    rows = sheets.read_students()            # your existing reader
-    out = Path(os.getenv("VERIFY_SITE_DIR", "verify-site")) / "registry.json"
-    n = build_registry(rows, out)
-    print(f"Wrote {n} issued credentials to {out}. Commit and push to publish.")
-```
-
-Only `Sent` and `Revoked` rows are published, so a QR scans as valid only after the certificate has actually been emailed. Run it after each `send`.
-
-## 5. Host the verification page free on GitHub Pages
-
-1. Create a public repo (e.g. `airc-verify`) and copy `verify-site/index.html` and `verify-site/airc-alternate.png` into it.
-2. Set `VERIFY_SITE_DIR` in `.env` to that repo's local folder, then run `cert-dispatch publish-registry`.
-3. Commit and push the page, logo image, and generated `registry.json`. In the repo, go to **Settings → Pages**, choose **Deploy from branch → main / root**.
-4. Put the resulting URL in `VERIFY_BASE_URL`. You can also point a subdomain like `verify.airc.edu` at it for free.
+Set the `VERIFY_BASE_URL` value in the Google Sheet to the Vercel production
+URL (change the default if your Vercel project uses a different domain). The
+browser hashes the credential ID and sends only that hash to the API;
+the API looks it up in Neon's `cert_dispatch_public_credentials` view. No
+registry generation or redeployment is needed after a send or revocation.
 
 ## Privacy, by design
 
 - **High-entropy IDs.** New IDs use a 26-character random suffix (`ARC-2026-<26 chars>`, about 130 bits), making guessing infeasible. Previously issued IDs are kept unchanged so printed certificates continue to verify.
 - **Transparent QR images.** QR modules default to white for dark designs; set the `QR_COLOR` Sheet setting to `BLACK` for light designs. The QR background remains transparent.
-- **No student details in the public registry.** `registry.json` is keyed by SHA-256 hashes and publishes only `valid` or `revoked` status. It never contains names, workshops, issue dates, or contact details.
+- **No student details in the public response.** Only a SHA-256 hash is sent to the API, which returns `valid`, `revoked`, or `not_found`; it never returns names, workshops, issue dates, or contact details.
 - **No holder identification.** The page verifies that an ID was issued, but the verifier must confirm the holder's identity separately. Legacy short IDs may still reveal validity status if guessed, but no personal details are exposed.
 - **ID stays out of server logs.** The ID travels in the URL `#fragment`, which browsers never send to the server.
 - **QR codes are generated locally.** No third-party QR service sees student data.

@@ -1,6 +1,4 @@
-import hashlib
 import io
-import json
 import re
 import tempfile
 import unittest
@@ -14,7 +12,6 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 from cert_dispatch.credentials import (
-    build_registry,
     make_qr_png,
     new_credential_id,
     stamp_pdf,
@@ -220,55 +217,6 @@ class CredentialUtilityTests(unittest.TestCase):
             )
             for actual, expected in zip(link["/Rect"], expected_rect):
                 self.assertAlmostEqual(float(actual), expected, places=5)
-
-    def test_registry_only_publishes_sent_and_revoked_with_hashed_ids(self) -> None:
-        rows = [
-            {
-                "Credential ID": "ARC-2026-SENT01",
-                "Student Name": "Sent Student",
-                "Course": "Robotics",
-                "Status": "Sent",
-                "Timestamp": "2026-12-10T10:00:00+00:00",
-                "Email": "sent@example.com",
-            },
-            {
-                "Credential ID": "ARC-2026-REVOKE",
-                "Student Name": "Revoked Student",
-                "Course": "AI",
-                "Status": "Revoked",
-                "Timestamp": "2026-12-09T10:00:00+00:00",
-                "Email": "revoked@example.com",
-            },
-            {
-                "Credential ID": "ARC-2026-PENDING",
-                "Student Name": "Pending Student",
-                "Course": "Robotics",
-                "Status": "Approved",
-                "Timestamp": "2026-12-08T10:00:00+00:00",
-            },
-        ]
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            output = Path(temporary_directory) / "registry.json"
-            count = build_registry(rows, output)
-            contents = output.read_text(encoding="utf-8")
-
-        registry = json.loads(contents)
-        records = registry["records"]
-        sent_key = hashlib.sha256(b"ARC-2026-SENT01").hexdigest()
-        revoked_key = hashlib.sha256(b"ARC-2026-REVOKE").hexdigest()
-        self.assertEqual(count, 2)
-        self.assertEqual(set(records), {sent_key, revoked_key})
-        self.assertEqual(records[sent_key]["status"], "valid")
-        self.assertEqual(records[revoked_key]["status"], "revoked")
-        self.assertEqual(set(records[sent_key]), {"status"})
-        self.assertEqual(set(records[revoked_key]), {"status"})
-        self.assertNotIn("ARC-2026-SENT01", contents)
-        self.assertNotIn("sent@example.com", contents)
-        self.assertNotIn("Sent Student", contents)
-        self.assertNotIn('"course"', contents)
-        self.assertNotIn('"issued"', contents)
-        self.assertNotIn("Pending Student", contents)
-
 
 if __name__ == "__main__":
     unittest.main()

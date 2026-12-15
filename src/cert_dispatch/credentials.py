@@ -1,18 +1,15 @@
-"""Verifiable credentials: unique IDs, QR codes, PDF stamping and a public registry.
+"""Verifiable credentials: unique IDs, QR codes, and PDF stamping.
 
 Everything here runs locally and is free: QR codes are drawn with the `qrcode`
-library (no external QR API ever sees student data), stamping uses reportlab +
-pypdf, and the registry is a static JSON file you can host on GitHub Pages.
+library (no external QR service ever sees student data), and stamping uses
+reportlab + pypdf.
 """
 from __future__ import annotations
 
-import hashlib
 import io
-import json
 import secrets
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Iterable, Mapping
+from typing import Iterable
 
 import qrcode
 from PIL import Image, ImageDraw
@@ -147,34 +144,3 @@ def stamp_pdf(
     with open(tmp, "wb") as f:
         writer.write(f)
     tmp.replace(dst)  # safe when src == dst
-
-
-def _key(credential_id: str) -> str:
-    return hashlib.sha256(credential_id.strip().upper().encode()).hexdigest()
-
-
-def build_registry(rows: Iterable[Mapping[str, str]], out_path: Path) -> int:
-    """Write registry.json for the verification page; return how many records.
-
-    Keys are SHA-256 hashes of the credential IDs, so the public file can't be
-    browsed as a list of students. Public records contain only validity status,
-    not names, courses, issue dates, or contact details. Only rows with Status
-    'Sent' or 'Revoked' are published.
-    """
-    records: dict[str, dict[str, str]] = {}
-    for r in rows:
-        cid = (r.get("Credential ID") or "").strip()
-        status = (r.get("Status") or "").strip()
-        if not cid or status not in {"Sent", "Revoked"}:
-            continue
-        records[_key(cid)] = {"status": "revoked" if status == "Revoked" else "valid"}
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(
-        json.dumps(
-            {"issuer": "AI & Robotics Center", "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "records": records},
-            ensure_ascii=False,
-            indent=1,
-        ),
-        encoding="utf-8",
-    )
-    return len(records)
