@@ -133,6 +133,7 @@ Add a row per student. To stage a student, leave `Status` blank or set it to `Pe
 | `QR_COLOR` | `WHITE` | QR foreground color: `WHITE` for dark designs or `BLACK` for light designs; background stays transparent |
 
 Email subject and body support `{{Student Name}}` and `{{Course}}`.
+At the start of `EMAIL_BODY`, a `Hi`, `Hello`, or `Dear {{Student Name}}` salutation uses only the student's first name. Other `{{Student Name}}` placeholders, including in the subject, keep the full name.
 The signature name is bold and orange at 14 px, the title is bold, and the signature sits directly below the email closing without an extra blank line. The optional inline logo appears below it. Keep the name and title out of `EMAIL_BODY` to avoid showing them twice.
 
 ## Neon row recovery

@@ -8,12 +8,61 @@ from googleapiclient.errors import HttpError
 
 from cert_dispatch.emailing import (
     _certificate_bytes,
+    _render_email_template,
     _update_gmail_draft,
     create_staged_drafts,
     delete_staged_drafts,
     send_staged,
 )
-from cert_dispatch.models import SENT_LOG_SHEET, STUDENTS_HEADERS, Services
+from cert_dispatch.models import SENT_LOG_SHEET, STUDENTS_HEADERS, Services, Student
+
+
+class EmailTemplateTests(unittest.TestCase):
+    def test_first_name_is_used_only_in_the_body_salutation(self) -> None:
+        student = Student(
+            row_number=2,
+            values={
+                "student name": "Trisha Agrawal",
+                "email": "trisha@example.com",
+                "course": "Robotics",
+                "status": "Approved",
+            },
+        )
+
+        body = _render_email_template(
+            "Hi {{Student Name}},\n\nCongratulations {{Student Name}} on {{Course}}!",
+            student,
+            first_name_salutation=True,
+        )
+
+        self.assertEqual(
+            body,
+            "Hi Trisha,\n\nCongratulations Trisha Agrawal on Robotics!",
+        )
+        self.assertEqual(
+            _render_email_template("Certificate for {{Student Name}}", student),
+            "Certificate for Trisha Agrawal",
+        )
+
+    def test_empty_name_uses_neutral_salutation(self) -> None:
+        student = Student(
+            row_number=2,
+            values={
+                "student name": "",
+                "email": "student@example.com",
+                "course": "Robotics",
+                "status": "Approved",
+            },
+        )
+
+        self.assertEqual(
+            _render_email_template(
+                "Hi {{Student Name}},",
+                student,
+                first_name_salutation=True,
+            ),
+            "Hi there,",
+        )
 
 
 class DriveCertificateFetchTests(unittest.TestCase):

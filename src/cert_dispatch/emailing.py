@@ -5,6 +5,7 @@ import base64
 import html
 import json
 import mimetypes
+import re
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import formataddr, getaddresses, make_msgid
@@ -61,7 +62,22 @@ def _certificate_bytes(drive: Any, notes: dict[str, str]) -> tuple[bytes, str]:
     return pdf.getvalue(), f"{Path(filename).stem}.pdf"
 
 
-def _render_email_template(template: str, student: Student) -> str:
+def _render_email_template(
+    template: str,
+    student: Student,
+    *,
+    first_name_salutation: bool = False,
+) -> str:
+    if first_name_salutation:
+        name_parts = student.name.split(maxsplit=1)
+        first_name = name_parts[0] if name_parts else "there"
+        template = re.sub(
+            r"^([ \t]*(?:hi|hello|dear)[ \t]+)\{\{Student Name\}\}",
+            lambda match: f"{match.group(1)}{first_name}",
+            template,
+            count=1,
+            flags=re.IGNORECASE,
+        )
     return template.replace("{{Student Name}}", student.name).replace("{{Course}}", student.course)
 
 
@@ -114,7 +130,11 @@ def _build_email_message(
         message["Cc"] = ", ".join(cc_recipients)
 
     logo_content_id = make_msgid() if logo else ""
-    body = _render_email_template(body_template, student).rstrip()
+    body = _render_email_template(
+        body_template,
+        student,
+        first_name_salutation=True,
+    ).rstrip()
     signature_lines = [line for line in (signature_name, signature_title) if line]
     plain_body = body
     if signature_lines:
